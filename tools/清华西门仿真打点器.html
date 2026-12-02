@@ -1,0 +1,2287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>清华西门仿真数据打点器 (3+2通道版 v3.3)</title>
+<style>
+  :root {
+    --bg: #f3f5f8;
+    --card: #ffffff;
+    --text: #111827;
+    --muted: #6b7280;
+    --border: #d1d5db;
+    --blue: #2563eb;
+    --green: #16a34a;
+    --orange: #ea580c;
+    --red: #dc2626;
+    --purple: #7c3aed;
+    --dark: #1f2937;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  input, textarea {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .wrap { max-width: 680px; margin: 0 auto; padding: 10px 8px 32px; }
+
+  /* Header */
+  .topbar {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    background: var(--dark); color: #fff;
+    padding: 9px 11px; border-radius: 12px; margin-bottom: 8px;
+  }
+  .title-wrap { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .title { font-size: 14px; font-weight: 700; }
+  .wake-pill {
+    font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px;
+    background: #374151; color: #9ca3af;
+  }
+  .wake-pill.on { background: #065f46; color: #a7f3d0; }
+  .clock {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 15px; font-weight: 700; color: #93c5fd; white-space: nowrap;
+  }
+
+  /* Alert / Tip Banners */
+  .alert-bar {
+    display: none; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b;
+    border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; font-size: 12px; font-weight: 700;
+  }
+  .alert-bar.show { display: block; }
+  .tip-bar {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+    background: #fffbeb; border: 1px solid #fde68a; color: #92400e;
+    border-radius: 10px; padding: 7px 10px; margin-bottom: 8px; font-size: 11.5px; line-height: 1.45;
+  }
+  .tip-bar.hide { display: none; }
+  .tip-close {
+    background: #fde68a; color: #78350f; font-size: 11px; padding: 3px 7px;
+    border-radius: 6px; white-space: nowrap; flex-shrink: 0;
+  }
+
+  /* Role Tabs */
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+  .tab {
+    border: 2px solid var(--border); background: var(--card); color: var(--text);
+    border-radius: 10px; padding: 9px 4px; font-size: 13px; font-weight: 700;
+    cursor: pointer; text-align: center;
+  }
+  .tab.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* Cards */
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 10px; margin-bottom: 10px;
+  }
+  .card-title {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 8px;
+    gap: 6px; flex-wrap: wrap;
+  }
+
+  /* Buttons */
+  button {
+    border: none; border-radius: 10px; font-weight: 700; cursor: pointer;
+    touch-action: manipulation; transition: transform 0.05s ease, opacity 0.1s ease;
+  }
+  button:active { transform: scale(0.97); opacity: 0.9; }
+  .btn-blue { background: var(--blue); color: #fff; }
+  .btn-green { background: var(--green); color: #fff; }
+  .btn-orange { background: var(--orange); color: #fff; }
+  .btn-red { background: var(--red); color: #fff; }
+  .btn-purple { background: var(--purple); color: #fff; }
+  .btn-gray { background: #e5e7eb; color: #111827; }
+  .btn-dark { background: var(--dark); color: #fff; }
+  .btn-amber { background: #f59e0b; color: #fff; }
+
+  /* Tab 1: 3 Tourist Gates */
+  .switch-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px;
+    padding: 8px 10px; margin-bottom: 8px; font-size: 12.5px; font-weight: 600;
+  }
+  .switch-row input { width: 20px; height: 20px; accent-color: var(--blue); flex-shrink: 0; }
+  .gate-summary {
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 8px;
+    background: #fff; border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 10px; margin-bottom: 8px; font-size: 12px; font-weight: 700;
+  }
+  .target-ok { background: #dcfce7; color: #166534 !important; padding: 1px 6px; border-radius: 6px; }
+  .triple-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .dual-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .gate-box {
+    border: 2px solid var(--border); border-radius: 12px; padding: 8px 5px;
+    background: #fff; display: flex; flex-direction: column; gap: 6px;
+  }
+  .gate-box.special { border-color: #c4b5fd; background: #faf5ff; }
+  .gate-box.running { border-color: var(--orange); background: #fff7ed; }
+  .gate-box.stale { border-color: var(--red); background: #fef2f2; }
+  .gate-head {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    font-weight: 800; font-size: 13px; text-align: center;
+  }
+  .gate-sub { font-size: 10.5px; font-weight: 600; color: var(--muted); line-height: 1.25; }
+  .timer-num {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 21px; font-weight: 800; text-align: center; padding: 2px 0;
+  }
+  .timer-num.stale-txt { color: var(--red); }
+  .stale-hint {
+    display: none; font-size: 10px; font-weight: 700; color: var(--red);
+    text-align: center; margin-top: -4px;
+  }
+  .gate-box.stale .stale-hint { display: block; }
+  .gate-start { padding: 34px 4px; font-size: 15px; }
+  .gate-act { padding: 12px 3px; font-size: 13px; }
+  .gate-sub-ops { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .gate-cancel { padding: 8px 2px; font-size: 12px; white-space: nowrap; }
+
+  /* Event chips */
+  .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    padding: 8px 9px; font-size: 12px; background: #f3f4f6; color: #111827;
+    border: 1px solid var(--border); border-radius: 8px;
+  }
+  .chip.rule-btn { background: #ede9fe; color: #5b21b6; border-color: #c4b5fd; }
+
+  /* Grids */
+  .big-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .big-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .big-btn { padding: 18px 6px; font-size: 17px; }
+  .med-btn { padding: 12px 6px; font-size: 14px; }
+  .sm-btn { padding: 9px 6px; font-size: 12.5px; }
+  .q-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  .q-btn { padding: 12px 0; font-size: 14px; background: #f3f4f6; color: #111827; border: 1px solid var(--border); }
+  .q-btn.sel { background: var(--blue); color: #fff; border-color: var(--blue); }
+
+  /* Stepper & Snapshots */
+  .stepper-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-bottom: 8px; }
+  .step-btn { padding: 10px 0; font-size: 14px; background: #e5e7eb; color: #111827; }
+  .snap-val {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 24px; font-weight: 800; text-align: center;
+    padding: 4px 8px; border: 1.5px solid var(--border); border-radius: 8px; width: 92px;
+    background: #fff; color: var(--text);
+  }
+  .snap-flex { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .warn-badge {
+    font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+    background: #dcfce7; color: #166534; white-space: nowrap;
+  }
+  .warn-badge.init-needed { background: #ffedd5; color: #9a3412; border: 1px solid #fdba74; }
+  .warn-badge.overdue {
+    background: #fef08a; color: #854d0e; border: 1px solid #eab308;
+    animation: pulseBadge 1s infinite alternate;
+  }
+  @keyframes pulseBadge {
+    from { background: #fef08a; transform: scale(1); }
+    to { background: #fca5a5; color: #7f1d1d; transform: scale(1.04); }
+  }
+  .hint-line { font-size: 11px; color: var(--muted); margin-top: -2px; margin-bottom: 8px; line-height: 1.4; }
+
+  /* Tracker boxes */
+  .track-box {
+    border: 2px solid var(--border); border-radius: 10px; padding: 8px;
+    background: #fff; display: flex; flex-direction: column; gap: 6px;
+  }
+  .track-box.running { border-color: var(--orange); background: #fff7ed; }
+  .timer-act-row { display: flex; gap: 5px; }
+
+  /* Bottom Bar & Logs */
+  .tools-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+  .tool-btn { padding: 11px 4px; font-size: 12px; }
+  .stats-line {
+    font-size: 11.5px; color: var(--muted); margin-bottom: 6px;
+    display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  .storage-bad { color: var(--red); font-weight: 700; }
+  .log-list {
+    max-height: 250px; overflow-y: auto; font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    border-top: 1px solid var(--border);
+  }
+  .log-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 6px 4px; border-bottom: 1px dashed #e5e7eb; cursor: pointer;
+  }
+  .log-item:active { background: #eff6ff; }
+  .log-right { text-align: right; word-break: break-all; }
+  .log-edit-tag {
+    font-size: 10px; color: var(--blue); background: #eff6ff;
+    padding: 1px 5px; border-radius: 4px; margin-left: 4px; font-family: sans-serif;
+  }
+
+  /* Modals */
+  .modal-mask {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55);
+    z-index: 100; padding: 14px; align-items: center; justify-content: center;
+  }
+  .modal-mask.show { display: flex; }
+  .modal-box {
+    background: #fff; border-radius: 14px; padding: 14px; width: 100%; max-width: 520px;
+    display: flex; flex-direction: column; gap: 10px; max-height: 88vh; overflow-y: auto;
+  }
+  .modal-title { font-weight: 800; font-size: 15px; color: var(--text); }
+  .modal-input {
+    width: 100%; font-size: 18px; font-weight: 700; padding: 10px;
+    border: 1.5px solid var(--border); border-radius: 10px;
+  }
+  .modal-box textarea {
+    width: 100%; height: 180px; font-size: 12.5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    border: 1.5px solid var(--border); border-radius: 8px; padding: 8px;
+  }
+  .preset-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .preset-btn { padding: 10px 4px; font-size: 14px; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+  .rule-group { border: 1px solid var(--border); border-radius: 10px; padding: 8px; background: #f9fafb; }
+  .rule-q { font-size: 12px; font-weight: 700; margin-bottom: 6px; color: #1f2937; }
+  .rule-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .rule-opt {
+    padding: 8px 6px; font-size: 11.5px; background: #fff; color: #111827;
+    border: 1.5px solid var(--border); border-radius: 8px; line-height: 1.3;
+  }
+  .rule-opt.done { background: #dcfce7; border-color: #16a34a; color: #14532d; }
+
+  .toast {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: rgba(17,24,39,0.94); color: #fff; padding: 9px 16px;
+    border-radius: 999px; font-size: 13px; font-weight: 600;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 200;
+    max-width: 92vw; text-align: center;
+  }
+  .toast.show { opacity: 1; }
+
+  .mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+  .mode-btn {
+    border: 2px solid var(--border); background: #fff; color: var(--text);
+    border-radius: 10px; padding: 11px 6px; font-size: 14px; font-weight: 800;
+  }
+  .mode-btn.on { background: var(--dark); color: #fff; border-color: var(--dark); }
+  .wait-badge, .auto-badge {
+    display: none; font-size: 10px; font-weight: 800; border-radius: 999px; padding: 1px 6px;
+  }
+  .wait-badge { color: #9a3412; background: #ffedd5; }
+  .auto-badge { color: #9a3412; background: #fed7aa; }
+  .wait-badge.show, .auto-badge.show { display: inline-block; }
+  .gate-reject-multi {
+    padding: 11px 3px; font-size: 13px; font-weight: 800;
+    background: #fff; color: var(--red); border: 2px solid var(--red);
+  }
+  .reject-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .reject-num { padding: 18px 4px; font-size: 20px; }
+  .split-clock {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 46px; font-weight: 800; text-align: center; letter-spacing: 1px; line-height: 1.1;
+  }
+  .split-clock.over { color: var(--red); }
+  .split-status { text-align: center; font-size: 12.5px; font-weight: 700; color: var(--muted); margin: 2px 0 8px; }
+  .tally-btn {
+    width: 100%; text-align: left; background: #fff; border: 2px solid var(--border);
+    border-radius: 12px; padding: 14px 12px; margin-bottom: 8px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .tally-btn b {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 32px; min-width: 52px; text-align: right; line-height: 1;
+  }
+  .tally-btn small { display: block; font-size: 11px; color: var(--muted); font-weight: 700; margin-top: 2px; }
+  .tally-main { font-size: 16px; font-weight: 800; }
+  .tally-mr { border-color: #93c5fd; background: #eff6ff; }
+  .tally-left { border-color: #c4b5fd; background: #faf5ff; }
+  .tally-child { border-color: #86efac; background: #f0fdf4; }
+  .ratio-line {
+    background: #f8fafc; border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 10px; font-size: 13px; font-weight: 700; line-height: 1.5; margin-bottom: 8px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="title-wrap">
+      <span class="title">西门打点器 v3.3</span>
+      <span class="wake-pill" id="wakePill" onclick="requestWakeLock(true)">防锁屏待机</span>
+    </div>
+    <div class="clock" id="wallClock">00-00 00:00:00.0</div>
+  </div>
+
+  <div class="alert-bar" id="tzAlert"></div>
+  <div class="alert-bar" id="storageAlert">
+    ⚠ 当前浏览器禁止本地存储（无痕模式或受限预览）！切勿刷新或退出页面，测完请立即点底部「复制 CSV」发送备份！
+  </div>
+
+  <div class="tip-bar" id="envTip">
+    <div>
+      <b>📱 现场防丢提示：</b>建议右上角 <b>···</b> 选「用默认浏览器打开」；若在微信内直接用，<b>切勿点左上角返回退出</b>（回消息前先点底部「复制 CSV」发群备份）。开测前三人核对右上角日期与秒数一致。
+    </div>
+    <button class="tip-close" onclick="dismissTip()">知道了</button>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="t1" onclick="switchTab('t1')">① 游客3闸机</button>
+    <button class="tab" data-tab="t2" onclick="switchTab('t2')">② 游客队尾</button>
+    <button class="tab" data-tab="t3" onclick="switchTab('t3')">③ 师生+打卡</button>
+  </div>
+
+  <!-- ================= TAB 1: 游客 3 闸机 (左特殊 / 中刷证 / 右刷证) ================= -->
+  <div class="panel active" id="t1">
+    <div class="mode-switch">
+      <button type="button" class="mode-btn on" id="modeTime" onclick="setGateMode('time')">单点测耗时</button>
+      <button type="button" class="mode-btn" id="modeSplit" onclick="setGateMode('split')">5分钟人数抽测</button>
+    </div>
+
+    <div id="timePane">
+    <label class="switch-row">
+      <span>连续紧跟（默认关。测耗时每次只盯 1 个人，测完再开下一表）</span>
+      <input type="checkbox" id="autoChain" onchange="saveRuntime()" />
+    </label>
+
+    <div class="gate-summary">
+      <span style="color:var(--green);" id="sumNorm">刷证过(M+R): 0/80+</span>
+      <span style="color:var(--purple);" id="sumManual">左特殊(L): 0/30+</span>
+      <span style="color:var(--blue);" id="sumLNorm">左普刷: 0</span>
+      <span style="color:var(--orange);" id="sumToL">转左: 0</span>
+      <span style="color:var(--red);" id="sumRej">劝退: 0</span>
+    </div>
+
+    <div class="triple-grid">
+      <!-- 左闸机（特殊/手输/人工） -->
+      <div class="gate-box special" id="box_TL">
+        <div class="gate-head">
+          <span>左 · 特殊(L)</span>
+          <span class="auto-badge" id="auto_TL">转来计时中</span>
+          <span class="wait-badge" id="wait_TL">待接 0</span>
+          <span class="gate-sub" id="cnt_TL">特殊 0 · 普刷 0</span>
+        </div>
+        <div class="timer-num" id="tm_TL">0.0s</div>
+        <div class="stale-hint">含空档？点下方重计</div>
+        <button class="btn-purple gate-start" id="start_TL" onclick="startGate('TL')">开始</button>
+        <div id="acts_TL" style="display:none; flex-direction:column; gap:6px;">
+          <button class="btn-orange gate-act" onclick="finishGate('TL','tourist_left_manual')">⚠ 手输/人工</button>
+          <button class="btn-green gate-act" onclick="finishGate('TL','tourist_left_normal')">✓ 普通刷过</button>
+          <button class="btn-red gate-act" onclick="finishGate('TL','tourist_reject',1)">✕ 劝离1人</button>
+          <button class="gate-reject-multi" onclick="openReject('TL')">劝离多家</button>
+          <div class="gate-sub-ops">
+            <button class="btn-amber gate-cancel" onclick="restartGate('TL')">↺ 重计</button>
+            <button class="btn-gray gate-cancel" onclick="cancelGate('TL')">✕ 取消</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 中闸机（纯刷身份证） -->
+      <div class="gate-box" id="box_TM">
+        <div class="gate-head">
+          <span>中 · 刷证(M)</span>
+          <span class="gate-sub" id="cnt_TM">刷过 0 / 共 0</span>
+        </div>
+        <div class="timer-num" id="tm_TM">0.0s</div>
+        <div class="stale-hint">含空档？点下方重计</div>
+        <button class="btn-blue gate-start" id="start_TM" onclick="startGate('TM')">开始</button>
+        <div id="acts_TM" style="display:none; flex-direction:column; gap:6px;">
+          <button class="btn-green gate-act" onclick="finishGate('TM','tourist_normal')">✓ 刷证过</button>
+          <button class="btn-orange gate-act" onclick="finishGate('TM','tourist_to_left')">↪ 转左道</button>
+          <button class="btn-red gate-act" onclick="finishGate('TM','tourist_reject',1)">✕ 劝离1人</button>
+          <button class="gate-reject-multi" onclick="openReject('TM')">劝离多家</button>
+          <div class="gate-sub-ops">
+            <button class="btn-amber gate-cancel" onclick="restartGate('TM')">↺ 重计</button>
+            <button class="btn-gray gate-cancel" onclick="cancelGate('TM')">✕ 取消</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右闸机（纯刷身份证） -->
+      <div class="gate-box" id="box_TR">
+        <div class="gate-head">
+          <span>右 · 刷证(R)</span>
+          <span class="gate-sub" id="cnt_TR">刷过 0 / 共 0</span>
+        </div>
+        <div class="timer-num" id="tm_TR">0.0s</div>
+        <div class="stale-hint">含空档？点下方重计</div>
+        <button class="btn-blue gate-start" id="start_TR" onclick="startGate('TR')">开始</button>
+        <div id="acts_TR" style="display:none; flex-direction:column; gap:6px;">
+          <button class="btn-green gate-act" onclick="finishGate('TR','tourist_normal')">✓ 刷证过</button>
+          <button class="btn-orange gate-act" onclick="finishGate('TR','tourist_to_left')">↪ 转左道</button>
+          <button class="btn-red gate-act" onclick="finishGate('TR','tourist_reject',1)">✕ 劝离1人</button>
+          <button class="gate-reject-multi" onclick="openReject('TR')">劝离多家</button>
+          <div class="gate-sub-ops">
+            <button class="btn-amber gate-cancel" onclick="restartGate('TR')">↺ 重计</button>
+            <button class="btn-gray gate-cancel" onclick="cancelGate('TR')">✕ 取消</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="hint-line">中/右点「转左道」：左道空闲马上开表；左道正忙就排队，空出来自动接上。整家劝离点「劝离多家」，一次记下人数，不要连点。</div>
+    </div>
+
+    <div id="splitPane" style="display:none;">
+      <div class="card">
+        <div class="card-title"><span>棚口 5 分钟 · 只数走了多少人</span></div>
+        <div class="hint-line">停下秒表，站在侧面看棚口。免刷小孩不要算进刷证或左道。劝离口按「这一拨几个人」点一次。</div>
+        <div class="alert-bar" id="splitTimerWarn"></div>
+        <div class="split-clock" id="splitClock">05:00</div>
+        <div class="split-status" id="splitStatus">未开始。也可以不按倒计时，自己看表，数完直接保存。</div>
+        <div class="big-grid-2">
+          <button type="button" class="btn-blue big-btn" id="splitStartBtn" onclick="toggleSplit()">开始 5 分钟</button>
+          <button type="button" class="btn-gray med-btn" onclick="resetSplitCounts()">本窗清零</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <button type="button" class="tally-btn tally-mr" onclick="bumpSplit('mr')">
+          <span><span class="tally-main">中 + 右 刷证通过</span><small>点一下 +1 人</small></span>
+          <b id="sp_mr">0</b>
+        </button>
+        <button type="button" class="tally-btn tally-left" onclick="bumpSplit('left')">
+          <span><span class="tally-main">左道通过</span><small>含手输、普刷，点一下 +1 人</small></span>
+          <b id="sp_left">0</b>
+        </button>
+        <button type="button" class="tally-btn tally-child" onclick="bumpSplit('child')">
+          <span><span class="tally-main">跟大人的免刷小孩</span><small>小孩自己不刷证，点一下 +1 人</small></span>
+          <b id="sp_child">0</b>
+        </button>
+
+        <div class="card-title" style="margin-top:4px;"><span>劝离口</span><span id="sp_rej">0 拨 / 0 人</span></div>
+        <div class="hint-line">这一拨一起走的人数。点一次记 1 拨。</div>
+        <div class="reject-grid" style="margin-bottom:8px;">
+          <button type="button" class="btn-red reject-num" onclick="bumpRejectParty(1)">1人</button>
+          <button type="button" class="btn-red reject-num" onclick="bumpRejectParty(2)">2人</button>
+          <button type="button" class="btn-red reject-num" onclick="bumpRejectParty(3)">3人</button>
+          <button type="button" class="btn-red reject-num" onclick="bumpRejectParty(4)">4人</button>
+          <button type="button" class="btn-red reject-num" onclick="bumpRejectParty(5)">5人</button>
+          <button type="button" class="btn-red reject-num" onclick="bumpRejectParty(6)">6人</button>
+          <button type="button" class="btn-red reject-num" onclick="bumpRejectParty(8)">8人</button>
+          <button type="button" class="btn-red reject-num" onclick="bumpRejectParty(10)">10人</button>
+        </div>
+        <div class="snap-flex">
+          <span style="font-weight:700;font-size:13px;">这一拨</span>
+          <input type="text" inputmode="numeric" pattern="[0-9]*" id="splitRejInput" class="snap-val" placeholder="人数" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
+          <button type="button" class="btn-red med-btn" style="flex:1;" onclick="submitSplitRejInput()">记这一拨</button>
+        </div>
+        <button type="button" class="btn-gray med-btn" style="width:100%;" onclick="undoSplit()">撤销上一下</button>
+      </div>
+
+      <div class="ratio-line" id="splitRatio">这 5 分钟还没数到人。</div>
+      <button type="button" class="btn-green big-btn" style="width:100%;margin-bottom:10px;" onclick="saveSplit()">保存这一窗人数</button>
+    </div>
+
+    <div class="card" style="margin-top:10px;">
+      <div class="card-title"><span>现场规则确认 / 异常标注</span></div>
+      <div class="chip-row">
+        <button class="chip rule-btn" onclick="openRulesModal('tourist_gate')">📋 必查3项规则</button>
+        <button class="chip" onclick="logNote('tourist_gate','通道开启')">通道开启</button>
+        <button class="chip" onclick="logNote('tourist_gate','闸机卡顿/故障')">⚠ 闸机卡顿</button>
+        <button class="chip" onclick="logNote('tourist_gate','保安人工分流')">保安分流</button>
+        <button class="chip" onclick="openNoteModal('tourist_gate')">✎ 自定义备注</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= TAB 2: 南侧游客蛇形队尾 (实时到达 + 5分钟队长快照 + 等待抽测) ================= -->
+  <div class="panel" id="t2">
+    <div class="card">
+      <div class="card-title">
+        <span>游客入队实时到达（走入蛇形队尾就点）</span>
+        <span id="tourArrTotal">0批 / 0人 · 弃0</span>
+      </div>
+      <div class="big-grid-2" style="margin-bottom:8px;">
+        <button class="btn-blue big-btn" onclick="logTourArr(1)">+1 散客</button>
+        <button class="btn-green big-btn" onclick="logTourArr(2)">+2 结伴</button>
+        <button class="btn-orange big-btn" onclick="logTourArr(3)">+3 结伴</button>
+        <button class="btn-purple big-btn" onclick="logTourArr(4)">+4 结伴</button>
+      </div>
+      <div class="big-grid-3">
+        <button class="btn-gray med-btn" onclick="logTourArr(5)">+5 人</button>
+        <button class="btn-dark med-btn" onclick="openBatchModal('tour')">+团队自定义</button>
+        <button class="btn-red med-btn" onclick="logRenege()">中途放弃 -1</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>蛇形道真实队长快照（每5分钟数一次）</span>
+        <span class="warn-badge init-needed" id="tourSnapAge">⚠ 请先记初始队长</span>
+      </div>
+      <div class="hint-line">开测前先记一次初始队长（空队填0再点记录），之后每满5分钟闪烁提醒再数一次，专供模型验证。</div>
+      <div class="snap-flex">
+        <span style="font-weight:700;font-size:14px;">当前队长(人):</span>
+        <input type="text" inputmode="numeric" pattern="[0-9]*" id="tourQInput" class="snap-val" value="0" oninput="sanitizeNumInput(this)" />
+        <button class="btn-blue med-btn" style="flex:1;" onclick="logSnapshot('tourist_flow','tourist_queue','tourQInput')">记队长快照</button>
+      </div>
+      <div class="stepper-row">
+        <button class="step-btn" onclick="adjInput('tourQInput',-10)">-10</button>
+        <button class="step-btn" onclick="adjInput('tourQInput',-5)">-5</button>
+        <button class="step-btn" onclick="adjInput('tourQInput',-1)">-1</button>
+        <button class="step-btn" onclick="adjInput('tourQInput',1)">+1</button>
+        <button class="step-btn" onclick="adjInput('tourQInput',5)">+5</button>
+        <button class="step-btn" onclick="adjInput('tourQInput',10)">+10</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>特征游客真实等待时间抽测（目标 10~15 人）</span>
+        <span id="waitCnt">已测 0 人</span>
+      </div>
+      <div class="hint-line">盯显眼衣服游客：进蛇形队尾点“开始追踪”，排到队首迈向闸机时点“排到闸机”（测纯排队时间 Wq）。跟丢点取消。</div>
+      <div class="dual-grid">
+        <div class="track-box" id="box_WA">
+          <div style="font-weight:700;font-size:13px;text-align:center;">追踪槽 A</div>
+          <div class="timer-num" id="tm_WA">00:00</div>
+          <div class="timer-act-row">
+            <button class="btn-orange med-btn" style="flex:1;" id="btn_WA" onclick="toggleWaitTracker('WA')">开始追踪 A</button>
+            <button class="btn-gray med-btn" style="display:none;padding:12px 9px;" id="cancel_WA" onclick="cancelTimer('WA')">✕</button>
+          </div>
+        </div>
+        <div class="track-box" id="box_WB">
+          <div style="font-weight:700;font-size:13px;text-align:center;">追踪槽 B</div>
+          <div class="timer-num" id="tm_WB">00:00</div>
+          <div class="timer-act-row">
+            <button class="btn-orange med-btn" style="flex:1;" id="btn_WB" onclick="toggleWaitTracker('WB')">开始追踪 B</button>
+            <button class="btn-gray med-btn" style="display:none;padding:12px 9px;" id="cancel_WB" onclick="cancelTimer('WB')">✕</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>队尾现场情况标注</span></div>
+      <div class="chip-row">
+        <button class="chip rule-btn" onclick="openRulesModal('tourist_flow')">📋 必查3项规则</button>
+        <button class="chip" onclick="logNote('tourist_flow','队外保安提前分流特殊游客')">队外提前分流</button>
+        <button class="chip" onclick="logNote('tourist_flow','蛇形队排满溢出至人行道')">⚠ 队列溢出</button>
+        <button class="chip" onclick="openNoteModal('tourist_flow')">✎ 自定义备注</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= TAB 3: 主门师生通道 (2闸机) + 北侧拍照打卡 ================= -->
+  <div class="panel" id="t3">
+    <div class="card">
+      <div class="card-title">
+        <span>师生实时到达打点（精确到秒）</span>
+        <span id="campusArrTotal">累计 0 人</span>
+      </div>
+      <div class="big-grid-3" style="margin-bottom:6px;">
+        <button class="btn-green big-btn" onclick="logCampusArr('campus_walk',1)">步行 +1</button>
+        <button class="btn-blue big-btn" onclick="logCampusArr('campus_walk',2)">结伴 +2</button>
+        <button class="btn-purple big-btn" onclick="logCampusArr('campus_bike',1)">骑车 +1</button>
+      </div>
+      <div class="big-grid-3">
+        <button class="btn-gray sm-btn" onclick="logCampusArr('campus_walk',3)">步行 +3</button>
+        <button class="btn-gray sm-btn" onclick="logCampusArr('campus_bike',2)">骑车 +2</button>
+        <button class="btn-gray sm-btn" onclick="openNoteModal('campus')">✎ 师生备注</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>师生短队长快照（偶发排队时点一下）</span>
+        <span id="campusQLast">最近记录: 未记</span>
+      </div>
+      <div class="q-grid" id="campusQGrid">
+        <button class="q-btn" data-q="0" onclick="logCampusQ(0)">0</button>
+        <button class="q-btn" data-q="1" onclick="logCampusQ(1)">1</button>
+        <button class="q-btn" data-q="2" onclick="logCampusQ(2)">2</button>
+        <button class="q-btn" data-q="3" onclick="logCampusQ(3)">3</button>
+        <button class="q-btn" data-q="4" onclick="logCampusQ(4)">4</button>
+        <button class="q-btn" data-q="custom" onclick="openBatchModal('campusQ')">5+</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>师生 2 闸机耗时抽测（目标 30~50 次）</span>
+        <span id="campusSrvCnt">已抽测 0 次</span>
+      </div>
+      <div class="dual-grid">
+        <div class="gate-box" id="box_CL">
+          <div class="gate-head"><span>左闸机 (L)</span></div>
+          <div class="timer-num" id="tm_CL">0.0s</div>
+          <div class="timer-act-row">
+            <button class="btn-blue med-btn" style="flex:1;" id="btn_CL" onclick="toggleSimpleTimer('CL','campus','campus_service','L')">开始抽测</button>
+            <button class="btn-gray med-btn" style="display:none;padding:12px 9px;" id="cancel_CL" onclick="cancelTimer('CL')">✕</button>
+          </div>
+        </div>
+        <div class="gate-box" id="box_CR">
+          <div class="gate-head"><span>右闸机 (R)</span></div>
+          <div class="timer-num" id="tm_CR">0.0s</div>
+          <div class="timer-act-row">
+            <button class="btn-blue med-btn" style="flex:1;" id="btn_CR" onclick="toggleSimpleTimer('CR','campus','campus_service','R')">开始抽测</button>
+            <button class="btn-gray med-btn" style="display:none;padding:12px 9px;" id="cancel_CR" onclick="cancelTimer('CR')">✕</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>北侧拍照打卡区（每5分钟抬头看一眼）</span>
+        <span class="warn-badge init-needed" id="photoSnapAge">⚠ 请先记初始人数</span>
+      </div>
+      <div class="snap-flex">
+        <span style="font-weight:700;font-size:14px;">打卡排队(人):</span>
+        <input type="text" inputmode="numeric" pattern="[0-9]*" id="photoInput" class="snap-val" value="0" oninput="sanitizeNumInput(this)" />
+        <button class="btn-purple med-btn" style="flex:1;" onclick="logSnapshot('campus_photo','photo_count','photoInput')">记打卡人数</button>
+      </div>
+      <div class="stepper-row">
+        <button class="step-btn" onclick="adjInput('photoInput',-10)">-10</button>
+        <button class="step-btn" onclick="adjInput('photoInput',-5)">-5</button>
+        <button class="step-btn" onclick="adjInput('photoInput',-1)">-1</button>
+        <button class="step-btn" onclick="adjInput('photoInput',1)">+1</button>
+        <button class="step-btn" onclick="adjInput('photoInput',5)">+5</button>
+        <button class="step-btn" onclick="adjInput('photoInput',10)">+10</button>
+      </div>
+
+      <div class="track-box" id="box_PH" style="margin-top:8px;">
+        <div class="snap-flex" style="margin-bottom:0;">
+          <div class="timer-num" id="tm_PH" style="font-size:21px; min-width:78px;">0.0s</div>
+          <div class="timer-act-row" style="flex:1;">
+            <button class="btn-orange med-btn" id="btn_PH" style="flex:1;" onclick="toggleSimpleTimer('PH','campus_photo','photo_duration','NORTH')">抽测一组拍照时长</button>
+            <button class="btn-gray med-btn" style="display:none;padding:12px 9px;" id="cancel_PH" onclick="cancelTimer('PH')">✕</button>
+          </div>
+        </div>
+      </div>
+      <div class="hint-line" style="margin-top:6px; margin-bottom:0;" id="photoDurCnt">已抽测拍照时长: 0 组（有空抽测 15~20 组即可）</div>
+    </div>
+  </div>
+
+  <!-- ================= 公共导出与日志区 ================= -->
+  <div class="card">
+    <div class="tools-grid">
+      <button class="btn-gray tool-btn" onclick="undoLast()">↩ 撤销末条</button>
+      <button class="btn-green tool-btn" onclick="copyCSV()">复制 CSV</button>
+      <button class="btn-blue tool-btn" onclick="downloadCSV()">下载 CSV</button>
+      <button class="btn-red tool-btn" onclick="openClearModal()">清空</button>
+    </div>
+    <div class="stats-line">
+      <span id="totalRecs">总记录: 0 条（点任意行可纠错/删除）</span>
+      <span id="storageStatus">✓ 本地实时保存</span>
+    </div>
+    <div class="log-list" id="logList"></div>
+  </div>
+</div>
+
+<!-- 1. 通用数字输入弹窗（替代微信失效的 prompt：团队人数 / 师生 5+） -->
+<div class="modal-mask" id="batchModal">
+  <div class="modal-box">
+    <div class="modal-title" id="batchModalTitle">输入人数</div>
+    <div class="preset-grid" id="batchPresets"></div>
+    <input type="text" inputmode="numeric" pattern="[0-9]*" id="batchModalInput" class="modal-input" placeholder="输入整数人数" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
+    <div class="big-grid-2">
+      <button class="btn-blue med-btn" onclick="submitBatchModal()">确认记录</button>
+      <button class="btn-gray med-btn" onclick="closeModal('batchModal')">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 2. 自定义备注弹窗（替代微信失效的 prompt，三角色通用） -->
+<div class="modal-mask" id="noteModal">
+  <div class="modal-box">
+    <div class="modal-title">添加现场备注</div>
+    <div class="chip-row" id="noteQuickChips">
+      <button class="chip" onclick="fillNoteQuick('08:00 准时开门放行')">08:00准时放行</button>
+      <button class="chip" onclick="fillNoteQuick('左道目前空闲也放普通刷证游客')">左道放普通客</button>
+      <button class="chip" onclick="fillNoteQuick('左道仅处理无证/儿童/失败特殊人员')">左道仅放特殊</button>
+      <button class="chip" onclick="fillNoteQuick('保安在蛇形队入口提前把带娃/无证引去左道')">队外提前分流</button>
+    </div>
+    <textarea id="noteModalInput" style="height:100px;font-family:sans-serif;font-size:14px;" placeholder="输入现场观察备注（例如：8:15 右侧闸机人脸识别偶发卡顿）..."></textarea>
+    <div class="big-grid-2">
+      <button class="btn-blue med-btn" onclick="submitNoteModal()">保存备注</button>
+      <button class="btn-gray med-btn" onclick="closeModal('noteModal')">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 3. 周六开门必查 3 项规则打卡弹窗（AGENTS.md §3.4） -->
+<div class="modal-mask" id="rulesModal">
+  <div class="modal-box">
+    <div class="modal-title">📋 开门 5 分钟必查 3 项微观规则</div>
+    <div style="font-size:11.5px;color:var(--muted);margin-top:-4px;">点选即自动写入 CSV 备注，决定 ARENA 模型模块拓扑：</div>
+
+    <div class="rule-group">
+      <div class="rule-q">1. 最左道 (L) 放行规则：</div>
+      <div class="rule-opts">
+        <button class="rule-opt" data-rkey="R1_SPEC" onclick="pickRule('R1_SPEC','[规则1] 最左道(L)专供无证/儿童/护照/刷败人员')">仅放特殊/人工核验</button>
+        <button class="rule-opt" data-rkey="R1_BOTH" onclick="pickRule('R1_BOTH','[规则1] 最左道(L)空闲时也放普通刷身份证游客')">空闲时也放普通刷证</button>
+      </div>
+    </div>
+
+    <div class="rule-group">
+      <div class="rule-q">2. 特殊人群分流位置（决定 Decide 在队列前/后）：</div>
+      <div class="rule-opts">
+        <button class="rule-opt" data-rkey="R2_AFTER" onclick="pickRule('R2_AFTER','[规则2] 特殊游客排完整条蛇形队到蓝棚口才分流左道')">排完蛇形队到棚口分流</button>
+        <button class="rule-opt" data-rkey="R2_BEFORE" onclick="pickRule('R2_BEFORE','[规则2] 特殊游客在蛇形队外就被保安提前引导去左道')">蛇形队外保安提前分流</button>
+      </div>
+    </div>
+
+    <div class="rule-group">
+      <div class="rule-q">3. 中/右道刷卡失败后的流向：</div>
+      <div class="rule-opts">
+        <button class="rule-opt" data-rkey="R3_REWORK" onclick="pickRule('R3_REWORK','[规则3] 中/右道刷卡失败后直接横向转去最左道人工核验')">横向直接转最左道(Rework)</button>
+        <button class="rule-opt" data-rkey="R3_EXIT" onclick="pickRule('R3_EXIT','[规则3] 中/右道刷卡失败后退出重排或直接劝退')">退出重排 / 直接劝退</button>
+      </div>
+    </div>
+
+    <button class="btn-blue med-btn" onclick="closeModal('rulesModal')">完成关闭</button>
+  </div>
+</div>
+
+<!-- 4. 单条记录纠错 / 恢复计时 / 删除弹窗 -->
+<div class="modal-mask" id="recModal">
+  <div class="modal-box">
+    <div class="modal-title" id="recModalTitle">编辑记录</div>
+    <div id="recModalDesc" style="font-size:12.5px;color:var(--muted);font-family:ui-monospace,monospace;background:#f3f4f6;padding:8px;border-radius:8px;"></div>
+    <div id="recBatchWrap" style="display:none;flex-direction:column;gap:6px;">
+      <div style="font-size:12px;font-weight:700;">这批劝离了几个人（只改人数，交涉时长不动）：</div>
+      <div class="reject-grid" id="recBatchBtns"></div>
+    </div>
+    <div id="recModalSwapWrap" style="display:none;flex-direction:column;gap:6px;">
+      <div style="font-size:12px;font-weight:700;">点错结果按钮？一键改判事件类型（保留原耗时）：</div>
+      <div class="big-grid-3" id="recModalSwapBtns"></div>
+    </div>
+    <button class="btn-amber med-btn" id="recModalResumeBtn" style="display:none;" onclick="resumeRecordTimer()">↺ 撤销该条并恢复原计时器继续跑</button>
+    <div class="big-grid-2">
+      <button class="btn-red med-btn" onclick="deleteSelectedRecord()">🗑 删除此条记录</button>
+      <button class="btn-gray med-btn" onclick="closeModal('recModal')">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 5. 清空确认弹窗（替代 confirm，带先复制快捷按钮） -->
+<div class="modal-mask" id="clearModal">
+  <div class="modal-box">
+    <div class="modal-title" style="color:var(--red);">⚠ 确定清空全部数据吗？</div>
+    <div id="clearModalDesc" style="font-size:13px;color:var(--text);line-height:1.5;"></div>
+    <button class="btn-green med-btn" onclick="closeModal('clearModal');copyCSV();">📋 先复制 CSV 备份（推荐）</button>
+    <div class="big-grid-2">
+      <button class="btn-red med-btn" onclick="confirmClearAll()">确认彻底清空</button>
+      <button class="btn-gray med-btn" onclick="closeModal('clearModal')">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 6. 兜底手动复制弹窗 -->
+<div class="modal-mask" id="copyModal">
+  <div class="modal-box">
+    <div class="modal-title">手动复制 CSV 数据</div>
+    <div style="font-size:12px;color:var(--muted);">当前浏览器限制自动写入剪贴板，请点击「全选文本」后长按文本框选择「复制 / 拷贝」发到微信：</div>
+    <textarea id="copyArea" spellcheck="false" onkeydown="if(!event.metaKey&&!event.ctrlKey)event.preventDefault()"></textarea>
+    <div class="big-grid-2">
+      <button class="btn-blue med-btn" onclick="selectCopyArea()">全选文本</button>
+      <button class="btn-gray med-btn" onclick="closeModal('copyModal')">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 7. 整家劝离：一次交涉，点人数，不再连点 -->
+<div class="modal-mask" id="rejectModal">
+  <div class="modal-box">
+    <div class="modal-title">这一次交涉劝离了几个人？</div>
+    <div id="rejectModalDesc" style="font-size:13px;font-weight:700;line-height:1.45;"></div>
+    <div class="hint-line" style="margin:0;">点一个数字就记 1 条。时长停在你点「劝离多家」的那一下，选人数的时间不算进去。</div>
+    <div class="reject-grid">
+      <button type="button" class="btn-red reject-num" onclick="confirmReject(2)">2人</button>
+      <button type="button" class="btn-red reject-num" onclick="confirmReject(3)">3人</button>
+      <button type="button" class="btn-red reject-num" onclick="confirmReject(4)">4人</button>
+      <button type="button" class="btn-red reject-num" onclick="confirmReject(5)">5人</button>
+      <button type="button" class="btn-red reject-num" onclick="confirmReject(6)">6人</button>
+      <button type="button" class="btn-red reject-num" onclick="confirmReject(8)">8人</button>
+      <button type="button" class="btn-red reject-num" onclick="confirmReject(10)">10人</button>
+      <button type="button" class="btn-red reject-num" onclick="confirmReject(12)">12人</button>
+    </div>
+    <input type="text" inputmode="numeric" pattern="[0-9]*" id="rejectModalInput" class="modal-input" placeholder="更多人数，如 7、15" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
+    <div class="big-grid-2">
+      <button type="button" class="btn-red med-btn" onclick="submitRejectInput()">按输入人数记录</button>
+      <button type="button" class="btn-gray med-btn" onclick="closeRejectModal()">取消，表继续走</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const STORAGE_KEY = 'tsinghua_westgate_dms_v3';
+const RUNTIME_KEY = 'tsinghua_westgate_rt_v33';
+const MIN_TIMER_MS = 400; // 0.4s 防连点误触阈值
+
+let records = [];
+let storageOk = true;
+let wakeLockSentinel = null;
+let lastTourSnapEpoch = null;
+let lastPhotoSnapEpoch = null;
+let lastTourVibBucket = 0;
+let lastPhotoVibBucket = 0;
+
+let currentBatchMode = 'tour';
+let currentModalRole = 'tourist_gate';
+let selectedRecId = null;
+let checkedRules = {};
+let gateMode = 'time';
+let leftWait = [];
+let leftRunRecId = null;
+let rejectFreeze = null;
+let splitClearArm = 0;
+
+function emptySplit() {
+  return {
+    running: false,
+    startMs: null,
+    stoppedAt: null,
+    rung: false,
+    mr: 0,
+    left: 0,
+    child: 0,
+    rejBatch: 0,
+    rejPeople: 0,
+    undo: []
+  };
+}
+let splitState = emptySplit();
+
+const timers = { TL: null, TM: null, TR: null, CL: null, CR: null, PH: null, WA: null, WB: null };
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtHMS(d) {
+  const pad = (n, w = 2) => String(n).padStart(w, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${Math.floor(d.getMilliseconds() / 100)}`;
+}
+
+function fmtClockWithDate(d) {
+  const pad = (n, w = 2) => String(n).padStart(w, '0');
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${fmtHMS(d)}`;
+}
+
+function fmtISO(d) {
+  const pad = (n, w = 2) => String(n).padStart(w, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+}
+
+function fmtMMSS(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function showToast(msg, ms = 1600) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._toastT);
+  window._toastT = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+function vibrate(pattern) {
+  try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
+}
+
+function updateStorageUI(ok) {
+  storageOk = ok;
+  const st = document.getElementById('storageStatus');
+  const al = document.getElementById('storageAlert');
+  if (ok) {
+    st.textContent = '✓ 本地实时保存';
+    st.classList.remove('storage-bad');
+    al.classList.remove('show');
+  } else {
+    st.textContent = '⚠ 本地存储受限·请勤复制CSV';
+    st.classList.add('storage-bad');
+    al.classList.add('show');
+  }
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+    if (!storageOk) updateStorageUI(true);
+  } catch (e) {
+    updateStorageUI(false);
+    showToast('⚠ 本地存储失败！切勿刷新页面，请点复制CSV备份', 2800);
+  }
+}
+
+function saveRuntime() {
+  try {
+    const activeTab = document.querySelector('.tab.active')?.dataset.tab || 't1';
+    const rt = {
+      tab: activeTab,
+      autoChain: document.getElementById('autoChain').checked,
+      tourQVal: document.getElementById('tourQInput').value,
+      photoVal: document.getElementById('photoInput').value,
+      hideTip: document.getElementById('envTip').classList.contains('hide'),
+      checkedRules,
+      timers,
+      gateMode,
+      leftWait,
+      leftRunRecId,
+      split: splitState
+    };
+    localStorage.setItem(RUNTIME_KEY, JSON.stringify(rt));
+  } catch (e) {
+    updateStorageUI(false);
+  }
+}
+
+function loadState() {
+  // 1. 探测 localStorage 是否真正可写
+  try {
+    const probeKey = '__dms_probe__';
+    localStorage.setItem(probeKey, '1');
+    localStorage.removeItem(probeKey);
+    updateStorageUI(true);
+  } catch (e) {
+    updateStorageUI(false);
+  }
+
+  // 2. 检查手机时区是否为 UTC+8
+  const tzOffset = new Date().getTimezoneOffset();
+  if (tzOffset !== -480) {
+    const tzEl = document.getElementById('tzAlert');
+    tzEl.textContent = `⚠ 检测到当前手机时区偏移为 UTC${tzOffset <= 0 ? '+' : '-'}${Math.abs(tzOffset / 60)}（非北京时间 UTC+8）！请先在系统设置中校准时间与时区！`;
+    tzEl.classList.add('show');
+  }
+
+  // 3. 安全读取记录
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        records = parsed;
+      } else {
+        localStorage.setItem(STORAGE_KEY + '_corrupt_bak', raw);
+        records = [];
+        showToast('⚠ 历史缓存格式异常，已备份隔离', 2600);
+      }
+    }
+  } catch (e) {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) localStorage.setItem(STORAGE_KEY + '_corrupt_bak', raw);
+    } catch (_) {}
+    records = [];
+    showToast('⚠ 历史缓存解析异常，已备份隔离', 2600);
+  }
+
+  // 4. 安全读取运行时状态并检测跨天残留计时器
+  let staleCount = 0;
+  try {
+    const rtRaw = localStorage.getItem(RUNTIME_KEY);
+    if (rtRaw) {
+      const rt = JSON.parse(rtRaw);
+      if (rt && typeof rt === 'object') {
+        if (['t1', 't2', 't3'].includes(rt.tab)) switchTab(rt.tab, true);
+        if (typeof rt.autoChain === 'boolean') {
+          document.getElementById('autoChain').checked = rt.autoChain;
+        }
+        if (rt.tourQVal !== undefined && rt.tourQVal !== '') {
+          document.getElementById('tourQInput').value = String(rt.tourQVal).replace(/[^0-9]/g, '');
+        }
+        if (rt.photoVal !== undefined && rt.photoVal !== '') {
+          document.getElementById('photoInput').value = String(rt.photoVal).replace(/[^0-9]/g, '');
+        }
+        if (rt.hideTip) {
+          document.getElementById('envTip').classList.add('hide');
+        }
+        if (rt.checkedRules && typeof rt.checkedRules === 'object') {
+          checkedRules = rt.checkedRules;
+        }
+        if (rt.timers && typeof rt.timers === 'object') {
+          const now = Date.now();
+          for (const k of Object.keys(timers)) {
+            const v = rt.timers[k];
+            if (typeof v === 'number' && v > 0) {
+              const limitMs = (k === 'WA' || k === 'WB') ? 3 * 3600 * 1000 : 3600 * 1000;
+              if (now - v > limitMs) {
+                // 超过 1 小时（等待追踪 3 小时）的隔夜/练习残留计时器自动清除防污染
+                timers[k] = null;
+                staleCount++;
+              } else {
+                timers[k] = v;
+              }
+            }
+          }
+        }
+        if (Array.isArray(rt.leftWait)) {
+          leftWait = rt.leftWait.filter(x => x && typeof x.recId === 'number');
+        }
+        if (!timers.TL) leftRunRecId = null;
+        else if (typeof rt.leftRunRecId === 'number') leftRunRecId = rt.leftRunRecId;
+        if (rt.split && typeof rt.split === 'object') {
+          splitState = Object.assign(emptySplit(), rt.split);
+          if (!Array.isArray(splitState.undo)) splitState.undo = [];
+          ['mr', 'left', 'child', 'rejBatch', 'rejPeople'].forEach(k => {
+            splitState[k] = Math.max(0, parseInt(splitState[k], 10) || 0);
+          });
+        }
+        if (rt.gateMode === 'split' || rt.gateMode === 'time') gateMode = rt.gateMode;
+      }
+    }
+  } catch (e) {}
+
+  applyGateMode(gateMode, true);
+  syncTimerUI();
+  renderAll();
+  renderSplit();
+  if (staleCount > 0) {
+    saveRuntime();
+    showToast(`已自动清理 ${staleCount} 个超时残留计时器`, 2600);
+  }
+}
+
+function dismissTip() {
+  document.getElementById('envTip').classList.add('hide');
+  saveRuntime();
+}
+
+/* ========== 屏幕常亮锁 (Screen Wake Lock) ========== */
+async function requestWakeLock(manual) {
+  const pill = document.getElementById('wakePill');
+  if (!('wakeLock' in navigator)) {
+    if (manual) showToast('当前浏览器不支持自动常亮，建议在系统设置调长自动锁屏时间', 2600);
+    return;
+  }
+  try {
+    if (wakeLockSentinel && !wakeLockSentinel.released) return;
+    wakeLockSentinel = await navigator.wakeLock.request('screen');
+    pill.textContent = '☀ 屏幕常亮中';
+    pill.classList.add('on');
+    wakeLockSentinel.addEventListener('release', () => {
+      pill.textContent = '防锁屏待机';
+      pill.classList.remove('on');
+    });
+    if (manual) showToast('已开启屏幕防锁屏常亮');
+  } catch (e) {
+    if (manual) showToast('点击页面操作后将自动保持屏幕常亮');
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') requestWakeLock(false);
+});
+document.addEventListener('pointerdown', () => {
+  if (!wakeLockSentinel || wakeLockSentinel.released) requestWakeLock(false);
+}, { passive: true });
+
+// 多开页面覆盖提醒 & 防误关拦截
+window.addEventListener('storage', (e) => {
+  if (e.key === STORAGE_KEY) {
+    showToast('⚠ 检测到另一标签页正在写入数据，请勿多开同一页面！', 3000);
+  }
+});
+
+window.addEventListener('beforeunload', (e) => {
+  const anyRunning = Object.values(timers).some(Boolean);
+  if (records.length > 0 || anyRunning) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+/* ========== 计时器 UI 同步 ========== */
+function syncTimerUI() {
+  for (const key of ['TL', 'TM', 'TR']) {
+    const running = Boolean(timers[key]);
+    const box = document.getElementById('box_' + key);
+    box.classList.toggle('running', running);
+    if (!running) {
+      box.classList.remove('stale');
+      document.getElementById('tm_' + key).classList.remove('stale-txt');
+      document.getElementById('tm_' + key).textContent = '0.0s';
+    }
+    document.getElementById('start_' + key).style.display = running ? 'none' : 'block';
+    document.getElementById('acts_' + key).style.display = running ? 'flex' : 'none';
+  }
+  updateLeftWaitBadge();
+  for (const key of ['CL', 'CR', 'PH']) {
+    const running = Boolean(timers[key]);
+    const btn = document.getElementById('btn_' + key);
+    const cancelBtn = document.getElementById('cancel_' + key);
+    const box = document.getElementById('box_' + key);
+    if (box) box.classList.toggle('running', running);
+    if (cancelBtn) cancelBtn.style.display = running ? 'block' : 'none';
+    if (running) {
+      btn.textContent = '✓ 完成记录';
+      btn.className = 'btn-green med-btn';
+    } else {
+      btn.textContent = key === 'PH' ? '抽测一组拍照时长' : '开始抽测';
+      btn.className = (key === 'PH' ? 'btn-orange' : 'btn-blue') + ' med-btn';
+      document.getElementById('tm_' + key).textContent = '0.0s';
+    }
+  }
+  for (const key of ['WA', 'WB']) {
+    const running = Boolean(timers[key]);
+    const btn = document.getElementById('btn_' + key);
+    const cancelBtn = document.getElementById('cancel_' + key);
+    const box = document.getElementById('box_' + key);
+    const label = key === 'WA' ? 'A' : 'B';
+    box.classList.toggle('running', running);
+    if (cancelBtn) cancelBtn.style.display = running ? 'block' : 'none';
+    if (running) {
+      btn.textContent = `✓ ${label} 排到闸机`;
+      btn.className = 'btn-green med-btn';
+    } else {
+      btn.textContent = `开始追踪 ${label}`;
+      btn.className = 'btn-orange med-btn';
+      document.getElementById('tm_' + key).textContent = '00:00';
+    }
+  }
+}
+
+function switchTab(id, silent) {
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === id));
+  if (!silent) saveRuntime();
+}
+
+function nextRecordId() {
+  let maxId = 0;
+  for (const r of records) {
+    if (typeof r.id === 'number' && r.id > maxId) maxId = r.id;
+  }
+  return maxId + 1;
+}
+
+function addRecord({ role, event, gate = '', batch_size = '', value = '', start_hms = '', start_epoch_ms = '', duration_sec = '', note = '', nowMs = null }) {
+  const d = nowMs ? new Date(nowMs) : new Date();
+  const rec = {
+    id: nextRecordId(),
+    role,
+    timestamp_iso: fmtISO(d),
+    time_hms: fmtHMS(d),
+    epoch_ms: d.getTime(),
+    event,
+    gate,
+    batch_size,
+    value,
+    start_hms,
+    start_epoch_ms,
+    duration_sec,
+    note
+  };
+  records.push(rec);
+  saveState();
+  renderAll();
+  return rec;
+}
+
+/* ========== Tab 1: 游客 3 闸机 ========== */
+const GATE_MAP = { TL: 'L', TM: 'M', TR: 'R' };
+const GATE_CN = { L: '左道', M: '中道', R: '右道' };
+
+function startGate(key) {
+  timers[key] = Date.now();
+  let consumed = false;
+  if (key === 'TL' && leftRunRecId == null && leftWait.length) {
+    const next = leftWait.shift();
+    leftRunRecId = next.recId;
+    consumed = true;
+  }
+  syncTimerUI();
+  saveRuntime();
+  if (consumed) showToast('左道开始，已接上转来的人');
+}
+
+function kickTimer(key, now) {
+  timers[key] = now;
+  const box = document.getElementById('box_' + key);
+  if (box) box.classList.remove('stale');
+  const tm = document.getElementById('tm_' + key);
+  if (tm) {
+    tm.classList.remove('stale-txt');
+    tm.textContent = '0.0s';
+  }
+}
+
+function updateLeftWaitBadge() {
+  const waitEl = document.getElementById('wait_TL');
+  const autoEl = document.getElementById('auto_TL');
+  if (waitEl) {
+    if (leftWait.length) {
+      waitEl.textContent = `待接 ${leftWait.length}`;
+      waitEl.classList.add('show');
+    } else {
+      waitEl.classList.remove('show');
+    }
+  }
+  if (autoEl) autoEl.classList.toggle('show', Boolean(timers.TL && leftRunRecId != null));
+}
+
+function armLeftAfterTransfer(recId, now) {
+  if (!timers.TL) {
+    kickTimer('TL', now);
+    leftRunRecId = recId;
+    updateLeftWaitBadge();
+    return '左道已自动开表';
+  }
+  leftWait.push({ recId });
+  updateLeftWaitBadge();
+  return `左道正忙，待接 ${leftWait.length}`;
+}
+
+function takeNextLeft(now) {
+  if (!leftWait.length) return '';
+  const next = leftWait.shift();
+  kickTimer('TL', now);
+  leftRunRecId = next.recId;
+  updateLeftWaitBadge();
+  return leftWait.length ? `左道接上待转的人，还排队 ${leftWait.length}` : '左道接上待转的人';
+}
+
+function detachTransfer(rec) {
+  if (!rec || rec.event !== 'tourist_to_left' || (rec.gate !== 'M' && rec.gate !== 'R')) return '';
+  leftWait = leftWait.filter(x => x.recId !== rec.id);
+  if (leftRunRecId !== rec.id) {
+    updateLeftWaitBadge();
+    return leftWait.length ? '' : '';
+  }
+  leftRunRecId = null;
+  timers.TL = null;
+  let msg = '左道自动计时已停下';
+  if (leftWait.length) {
+    const next = leftWait.shift();
+    kickTimer('TL', Date.now());
+    leftRunRecId = next.recId;
+    msg = '左道已改接上一位待转的人';
+  }
+  updateLeftWaitBadge();
+  return msg;
+}
+
+function restartGate(key) {
+  timers[key] = Date.now();
+  const box = document.getElementById('box_' + key);
+  box.classList.remove('stale');
+  document.getElementById('tm_' + key).classList.remove('stale-txt');
+  document.getElementById('tm_' + key).textContent = '0.0s';
+  saveRuntime();
+  vibrate(30);
+  showToast(`${GATE_CN[GATE_MAP[key]]} 已从当前时刻重新计时`);
+}
+
+function finishGate(key, eventType, batchSize, endMs) {
+  if (!timers[key]) return;
+  const startMs = timers[key];
+  const recordEnd = endMs || Date.now();
+  const nextStart = Date.now();
+  if (recordEnd - startMs < MIN_TIMER_MS) {
+    showToast('⏱ 计时不足 0.4s，已拦截连点误触');
+    return;
+  }
+  const dur = ((recordEnd - startMs) / 1000).toFixed(2);
+  const gate = GATE_MAP[key];
+  const batch = eventType === 'tourist_reject' ? (parseInt(batchSize, 10) || 1) : '';
+  const rec = addRecord({
+    role: 'tourist_gate',
+    event: eventType,
+    gate,
+    batch_size: batch,
+    start_hms: fmtHMS(new Date(startMs)),
+    start_epoch_ms: startMs,
+    duration_sec: dur,
+    nowMs: recordEnd
+  });
+
+  const labels = {
+    tourist_left_manual: '手输/人工',
+    tourist_left_normal: '普通刷过',
+    tourist_normal: '刷证通过',
+    tourist_to_left: '转左道',
+    tourist_reject: '劝离'
+  };
+  const chain = document.getElementById('autoChain').checked;
+  let extra = '';
+
+  if (eventType === 'tourist_to_left' && (key === 'TM' || key === 'TR')) {
+    extra = armLeftAfterTransfer(rec.id, nextStart);
+  }
+
+  if (key === 'TL') {
+    leftRunRecId = null;
+    const handoff = takeNextLeft(nextStart);
+    if (handoff) extra = handoff;
+    else if (chain) kickTimer('TL', nextStart);
+    else timers.TL = null;
+  } else if (chain) {
+    kickTimer(key, nextStart);
+  } else {
+    timers[key] = null;
+  }
+
+  syncTimerUI();
+  saveRuntime();
+  vibrate(25);
+  const who = batch !== '' ? ` ${batch}人` : '';
+  showToast(`${GATE_CN[gate]} ${labels[eventType]}${who} ${dur}s${extra ? ' · ' + extra : ''}`);
+}
+
+function openReject(key) {
+  if (!timers[key]) return;
+  const now = Date.now();
+  if (now - timers[key] < MIN_TIMER_MS) {
+    showToast('⏱ 计时不足 0.4s，已拦截连点误触');
+    return;
+  }
+  rejectFreeze = { key, startMs: timers[key], frozenAt: now };
+  const sec = ((now - timers[key]) / 1000).toFixed(2);
+  document.getElementById('rejectModalDesc').textContent =
+    `${GATE_CN[GATE_MAP[key]]} 这一次交涉 ${sec}s。点人数即记 1 条劝离。`;
+  document.getElementById('rejectModalInput').value = '';
+  document.getElementById('rejectModal').classList.add('show');
+}
+
+function closeRejectModal() {
+  rejectFreeze = null;
+  closeModal('rejectModal');
+}
+
+function confirmReject(n) {
+  const fr = rejectFreeze;
+  const num = parseInt(n, 10);
+  if (!fr || !timers[fr.key] || timers[fr.key] !== fr.startMs) {
+    closeRejectModal();
+    showToast('这台闸机的计时已经变了，请重新点劝离');
+    return;
+  }
+  if (!num || num < 2 || num > 99) {
+    showToast('多家劝离请填 2–99 人。只有 1 人直接点「劝离1人」');
+    return;
+  }
+  rejectFreeze = null;
+  closeModal('rejectModal');
+  finishGate(fr.key, 'tourist_reject', num, fr.frozenAt);
+}
+
+function submitRejectInput() {
+  confirmReject(document.getElementById('rejectModalInput').value.trim());
+}
+
+function cancelGate(key, silent) {
+  if (key === 'TL') {
+    const wasTransfer = leftRunRecId != null;
+    leftRunRecId = null;
+    timers.TL = null;
+    let msg = '左道 已取消计时';
+    if (leftWait.length) {
+      const next = leftWait.shift();
+      kickTimer('TL', Date.now());
+      leftRunRecId = next.recId;
+      msg = `已取消当前计时，左道自动接上下一位（还排队 ${leftWait.length}）`;
+    } else if (wasTransfer) {
+      msg = '左道计时已取消。若这下转左点错了，再点底部「撤销末条」';
+    }
+    syncTimerUI();
+    saveRuntime();
+    if (!silent) showToast(msg);
+    return;
+  }
+  timers[key] = null;
+  syncTimerUI();
+  saveRuntime();
+  if (!silent) showToast(`${GATE_CN[GATE_MAP[key]]} 已取消计时`);
+}
+
+function cancelTimer(key) {
+  timers[key] = null;
+  syncTimerUI();
+  saveRuntime();
+  const names = { WA: '追踪槽 A', WB: '追踪槽 B', CL: '师生左闸机', CR: '师生右闸机', PH: '拍照抽测' };
+  showToast(`已取消 ${names[key] || key} 当前计时`);
+}
+
+function applyGateMode(mode, silent) {
+  gateMode = mode === 'split' ? 'split' : 'time';
+  document.getElementById('modeTime').classList.toggle('on', gateMode === 'time');
+  document.getElementById('modeSplit').classList.toggle('on', gateMode === 'split');
+  document.getElementById('timePane').style.display = gateMode === 'time' ? 'block' : 'none';
+  document.getElementById('splitPane').style.display = gateMode === 'split' ? 'block' : 'none';
+  if (!silent) saveRuntime();
+  renderSplit();
+}
+
+function setGateMode(mode) {
+  applyGateMode(mode, false);
+}
+
+function splitPeople() {
+  return splitState.mr + splitState.left + splitState.child + splitState.rejPeople;
+}
+
+function bumpSplit(field) {
+  if (!['mr', 'left', 'child'].includes(field)) return;
+  splitState[field] += 1;
+  splitState.undo.push(field);
+  if (splitState.undo.length > 80) splitState.undo.shift();
+  saveRuntime();
+  renderSplit();
+  vibrate(12);
+}
+
+function bumpRejectParty(n) {
+  const num = parseInt(n, 10);
+  if (!num || num < 1 || num > 99) {
+    showToast('这一拨请填 1–99 人');
+    return;
+  }
+  splitState.rejBatch += 1;
+  splitState.rejPeople += num;
+  splitState.undo.push({ rej: num });
+  if (splitState.undo.length > 80) splitState.undo.shift();
+  saveRuntime();
+  renderSplit();
+  vibrate(18);
+}
+
+function submitSplitRejInput() {
+  const raw = document.getElementById('splitRejInput').value.trim();
+  if (!raw) { showToast('先填这一拨人数'); return; }
+  bumpRejectParty(raw);
+  document.getElementById('splitRejInput').value = '';
+}
+
+function undoSplit() {
+  const op = splitState.undo.pop();
+  if (!op) { showToast('这一窗没有可撤销的点'); return; }
+  if (op === 'mr' || op === 'left' || op === 'child') {
+    splitState[op] = Math.max(0, splitState[op] - 1);
+  } else if (op && op.rej) {
+    splitState.rejBatch = Math.max(0, splitState.rejBatch - 1);
+    splitState.rejPeople = Math.max(0, splitState.rejPeople - op.rej);
+  }
+  saveRuntime();
+  renderSplit();
+}
+
+function resetSplitCounts() {
+  const n = splitPeople();
+  if (n > 0 && Date.now() - splitClearArm > 2500) {
+    splitClearArm = Date.now();
+    showToast('再点一次「本窗清零」，确认丢掉这窗人数');
+    return;
+  }
+  const running = splitState.running;
+  const startMs = splitState.startMs;
+  const stoppedAt = splitState.stoppedAt;
+  const rung = splitState.rung;
+  splitState = emptySplit();
+  splitState.running = running;
+  splitState.startMs = startMs;
+  splitState.stoppedAt = stoppedAt;
+  splitState.rung = rung;
+  splitClearArm = 0;
+  saveRuntime();
+  renderSplit();
+  showToast(n > 0 ? '这一窗人数已清零' : '这一窗本来就是 0');
+}
+
+function toggleSplit() {
+  if (!splitState.running) {
+    splitState.running = true;
+    if (!splitState.startMs || splitState.stoppedAt) {
+      const already = splitState.startMs && splitState.stoppedAt
+        ? Math.max(0, splitState.stoppedAt - splitState.startMs)
+        : 0;
+      splitState.startMs = Date.now() - already;
+      splitState.stoppedAt = null;
+    }
+    saveRuntime();
+    renderSplit();
+    vibrate(28);
+    showToast('开始数这 5 分钟，秒表不用管');
+  } else {
+    splitState.running = false;
+    splitState.stoppedAt = Date.now();
+    saveRuntime();
+    renderSplit();
+    showToast('倒计时已停。人数还在，确认后点保存');
+  }
+}
+
+function saveSplit() {
+  const people = splitPeople();
+  if (people <= 0) {
+    showToast('这一窗还是 0，先点人数');
+    return;
+  }
+  const endMs = splitState.running ? Date.now() : (splitState.stoppedAt || null);
+  let dur = '';
+  let start_hms = '';
+  let start_epoch_ms = '';
+  let windowLabel = 'na';
+  if (splitState.startMs && endMs) {
+    const sec = Math.max(0, (endMs - splitState.startMs) / 1000);
+    dur = sec.toFixed(2);
+    windowLabel = dur;
+    start_hms = fmtHMS(new Date(splitState.startMs));
+    start_epoch_ms = splitState.startMs;
+  }
+  const s = splitState;
+  const note = `[SPLIT] mr=${s.mr};left=${s.left};child=${s.child};rej_batch=${s.rejBatch};rej_people=${s.rejPeople};window_sec=${windowLabel} 棚口分流 中右刷证${s.mr}人 左道${s.left}人 免刷小孩${s.child}人 劝离${s.rejBatch}拨${s.rejPeople}人`;
+  addRecord({
+    role: 'tourist_gate',
+    event: 'note',
+    gate: 'SPLIT',
+    batch_size: s.rejBatch,
+    value: people,
+    start_hms,
+    start_epoch_ms,
+    duration_sec: dur,
+    note
+  });
+  splitState = emptySplit();
+  saveRuntime();
+  renderSplit();
+  vibrate([30, 40, 30]);
+  showToast(`已保存这一窗：共 ${people} 人`);
+}
+
+function renderSplit() {
+  const s = splitState;
+  const mr = document.getElementById('sp_mr');
+  if (!mr) return;
+  mr.textContent = String(s.mr);
+  document.getElementById('sp_left').textContent = String(s.left);
+  document.getElementById('sp_child').textContent = String(s.child);
+  document.getElementById('sp_rej').textContent = `${s.rejBatch} 拨 / ${s.rejPeople} 人`;
+  const people = splitPeople();
+  const ratio = document.getElementById('splitRatio');
+  ratio.textContent = people
+    ? `这窗棚口约 ${people} 人：刷证 ${s.mr} · 左道 ${s.left} · 免刷小孩 ${s.child} · 劝离 ${s.rejBatch} 拨 ${s.rejPeople} 人`
+    : '这 5 分钟还没数到人。';
+  const btn = document.getElementById('splitStartBtn');
+  btn.textContent = s.running ? '停止倒计时' : (s.startMs ? '继续倒计时' : '开始 5 分钟');
+  btn.className = (s.running ? 'btn-gray' : 'btn-blue') + ' big-btn';
+  const status = document.getElementById('splitStatus');
+  if (!s.startMs) status.textContent = '未开始。也可以不按倒计时，自己看表，数完直接保存。';
+  else if (s.running) status.textContent = '正在数。到 0 会振动，人数不会自己清掉。';
+  else status.textContent = '倒计时已停。人数还在，可以继续数，或点保存。';
+  updateSplitClock(Date.now());
+  const warn = document.getElementById('splitTimerWarn');
+  const runningGates = ['TL', 'TM', 'TR'].filter(k => timers[k]).map(k => GATE_CN[GATE_MAP[k]]);
+  if (gateMode === 'split' && runningGates.length) {
+    warn.textContent = `${runningGates.join('、')}的秒表还在走。这 5 分钟只数人，建议先回「单点测耗时」把表停掉。`;
+    warn.classList.add('show');
+  } else {
+    warn.classList.remove('show');
+  }
+}
+
+function updateSplitClock(nowMs) {
+  const el = document.getElementById('splitClock');
+  if (!el) return;
+  if (!splitState.startMs) {
+    el.textContent = '05:00';
+    el.classList.remove('over');
+    return;
+  }
+  const end = splitState.running ? nowMs : (splitState.stoppedAt || nowMs);
+  const elapsed = Math.max(0, (end - splitState.startMs) / 1000);
+  const remain = 300 - elapsed;
+  if (remain >= 0) {
+    el.textContent = fmtMMSS(remain);
+    el.classList.remove('over');
+  } else {
+    el.textContent = '+' + fmtMMSS(-remain);
+    el.classList.add('over');
+    if (splitState.running && !splitState.rung) {
+      splitState.rung = true;
+      saveRuntime();
+      vibrate([180, 70, 180, 70, 180]);
+      showToast('5 分钟到。点「保存这一窗人数」。', 2600);
+    }
+  }
+}
+
+/* ========== Tab 2: 游客队尾 ========== */
+function logTourArr(batch) {
+  addRecord({ role: 'tourist_flow', event: 'tourist_arrival', batch_size: batch });
+  vibrate(20);
+  showToast(`游客入队 +${batch}人`);
+}
+
+function logRenege() {
+  addRecord({ role: 'tourist_flow', event: 'tourist_renege', batch_size: 1 });
+  vibrate(20);
+  showToast('已记中途放弃离队 1人');
+}
+
+function toggleWaitTracker(key) {
+  if (!timers[key]) {
+    timers[key] = Date.now();
+    syncTimerUI();
+    saveRuntime();
+    vibrate(25);
+    showToast(`开始追踪 ${key === 'WA' ? 'A' : 'B'}`);
+  } else {
+    const startMs = timers[key];
+    const now = Date.now();
+    if (now - startMs < MIN_TIMER_MS) {
+      showToast('⏱ 刚启动不足 0.4s，已防连点误触');
+      return;
+    }
+    const durSec = ((now - startMs) / 1000).toFixed(1);
+    timers[key] = null;
+    syncTimerUI();
+    saveRuntime();
+    addRecord({
+      role: 'tourist_flow',
+      event: 'tourist_wait',
+      gate: key === 'WA' ? 'TRACK_A' : 'TRACK_B',
+      start_hms: fmtHMS(new Date(startMs)),
+      start_epoch_ms: startMs,
+      duration_sec: durSec,
+      nowMs: now
+    });
+    vibrate(35);
+    showToast(`实测等待 ${fmtMMSS(Number(durSec))} (${durSec}s)`);
+  }
+}
+
+/* ========== Tab 3: 师生通道 + 北侧打卡 ========== */
+function logCampusArr(evt, batch) {
+  addRecord({ role: 'campus', event: evt, batch_size: batch });
+  vibrate(20);
+  showToast(`师生${evt === 'campus_bike' ? '骑车' : '步行'} +${batch}`);
+}
+
+function logCampusQ(q) {
+  addRecord({ role: 'campus', event: 'campus_queue', value: q });
+  vibrate(20);
+  showToast(`已记师生队长: ${q}人`);
+}
+
+function toggleSimpleTimer(key, role, eventType, gateLabel) {
+  if (!timers[key]) {
+    timers[key] = Date.now();
+    syncTimerUI();
+    saveRuntime();
+    vibrate(20);
+  } else {
+    const startMs = timers[key];
+    const now = Date.now();
+    if (now - startMs < MIN_TIMER_MS) {
+      showToast('⏱ 刚启动不足 0.4s，已防连点误触');
+      return;
+    }
+    const dur = ((now - startMs) / 1000).toFixed(2);
+    timers[key] = null;
+    syncTimerUI();
+    saveRuntime();
+    addRecord({
+      role,
+      event: eventType,
+      gate: gateLabel,
+      start_hms: fmtHMS(new Date(startMs)),
+      start_epoch_ms: startMs,
+      duration_sec: dur,
+      nowMs: now
+    });
+    vibrate(30);
+    showToast(`已记录 ${dur}s`);
+  }
+}
+
+/* ========== 快照 / 弹窗交互（无 prompt，微信全兼容） ========== */
+function sanitizeNumInput(el) {
+  el.value = el.value.replace(/[^0-9]/g, '');
+  saveRuntime();
+}
+
+function adjInput(id, delta) {
+  const el = document.getElementById(id);
+  const cur = el.value === '' ? 0 : (parseInt(el.value, 10) || 0);
+  el.value = String(Math.max(0, cur + delta));
+  saveRuntime();
+}
+
+function logSnapshot(role, evt, inputId) {
+  const raw = document.getElementById(inputId).value.trim();
+  if (raw === '' || !/^\d+$/.test(raw)) {
+    showToast('⚠ 请先输入当前排队人数（空队请输入 0）', 2200);
+    document.getElementById(inputId).focus();
+    return;
+  }
+  const v = parseInt(raw, 10);
+  addRecord({ role, event: evt, value: v });
+  if (evt === 'tourist_queue') lastTourVibBucket = 0;
+  if (evt === 'photo_count') lastPhotoVibBucket = 0;
+  saveRuntime();
+  vibrate(30);
+  showToast((evt === 'tourist_queue' ? '已记蛇形队长: ' : '已记北侧打卡: ') + v + '人');
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('show');
+}
+
+function openBatchModal(mode) {
+  currentBatchMode = mode;
+  const titleEl = document.getElementById('batchModalTitle');
+  const presetsEl = document.getElementById('batchPresets');
+  const inputEl = document.getElementById('batchModalInput');
+
+  if (mode === 'tour') {
+    titleEl.textContent = '记录游客团队到达人数（点选或手输）';
+    const nums = [6, 7, 8, 10, 12, 15, 20, 30];
+    presetsEl.innerHTML = nums.map(n => `<button class="preset-btn" onclick="quickPickBatch(${n})">+${n}人</button>`).join('');
+    inputEl.value = '';
+    inputEl.placeholder = '或直接输入整数人数（如 25）';
+  } else {
+    titleEl.textContent = '记录当前师生排队人数 (5+)';
+    const nums = [5, 6, 7, 8, 10, 12, 15, 20];
+    presetsEl.innerHTML = nums.map(n => `<button class="preset-btn" onclick="quickPickBatch(${n})">${n}人</button>`).join('');
+    inputEl.value = '';
+    inputEl.placeholder = '或直接输入当前排队人数';
+  }
+  document.getElementById('batchModal').classList.add('show');
+}
+
+function quickPickBatch(n) {
+  closeModal('batchModal');
+  if (currentBatchMode === 'tour') logTourArr(n);
+  else logCampusQ(n);
+}
+
+function submitBatchModal() {
+  const raw = document.getElementById('batchModalInput').value.trim();
+  const n = parseInt(raw, 10);
+  if (raw === '' || isNaN(n) || (currentBatchMode === 'tour' ? n <= 0 : n < 0)) {
+    showToast('请输入有效的整数人数');
+    return;
+  }
+  closeModal('batchModal');
+  if (currentBatchMode === 'tour') logTourArr(n);
+  else logCampusQ(n);
+}
+
+function logNote(role, text) {
+  addRecord({ role, event: 'note', note: text });
+  vibrate(20);
+  showToast('已记备注: ' + text);
+}
+
+function openNoteModal(role) {
+  currentModalRole = role;
+  document.getElementById('noteModalInput').value = '';
+  document.getElementById('noteModal').classList.add('show');
+  setTimeout(() => document.getElementById('noteModalInput').focus(), 60);
+}
+
+function fillNoteQuick(txt) {
+  const ta = document.getElementById('noteModalInput');
+  ta.value = ta.value ? (ta.value + '；' + txt) : txt;
+}
+
+function submitNoteModal() {
+  const txt = document.getElementById('noteModalInput').value.trim();
+  if (!txt) { showToast('备注内容不能为空'); return; }
+  closeModal('noteModal');
+  logNote(currentModalRole, txt);
+}
+
+function openRulesModal(role) {
+  currentModalRole = role || 'tourist_gate';
+  syncRuleButtons();
+  document.getElementById('rulesModal').classList.add('show');
+}
+
+function syncRuleButtons() {
+  document.querySelectorAll('#rulesModal .rule-opt').forEach(btn => {
+    btn.classList.toggle('done', Boolean(checkedRules[btn.dataset.rkey]));
+  });
+}
+
+function pickRule(rkey, noteText) {
+  const groupPrefix = rkey.slice(0, 2); // R1 / R2 / R3
+  for (const k of Object.keys(checkedRules)) {
+    if (k.startsWith(groupPrefix)) delete checkedRules[k];
+  }
+  checkedRules[rkey] = true;
+  syncRuleButtons();
+  saveRuntime();
+  logNote(currentModalRole, noteText);
+}
+
+/* ========== 单条记录纠错 / 恢复计时 / 删除 ========== */
+function timerSlotForRecord(r) {
+  if (r.role === 'tourist_gate') {
+    if (r.gate === 'L') return 'TL';
+    if (r.gate === 'M') return 'TM';
+    if (r.gate === 'R') return 'TR';
+  }
+  if (r.event === 'tourist_wait') return r.gate === 'TRACK_A' ? 'WA' : 'WB';
+  if (r.event === 'campus_service') return r.gate === 'L' ? 'CL' : 'CR';
+  if (r.event === 'photo_duration') return 'PH';
+  return null;
+}
+
+function openRecModal(id) {
+  const rec = records.find(r => r.id === id);
+  if (!rec) return;
+  selectedRecId = id;
+  document.getElementById('recModalTitle').textContent = `管理记录 #${rec.id}`;
+  const detail = [
+    rec.time_hms,
+    EVENT_CN[rec.event] || rec.event,
+    rec.gate ? `[${rec.gate}]` : '',
+    rec.batch_size !== '' ? `${rec.event === 'tourist_renege' ? '-' : '+'}${rec.batch_size}人` : '',
+    rec.value !== '' ? `${rec.value}人` : '',
+    rec.duration_sec !== '' ? `${rec.duration_sec}s` : '',
+    rec.note || ''
+  ].filter(Boolean).join(' ');
+  document.getElementById('recModalDesc').textContent = detail;
+
+  const batchWrap = document.getElementById('recBatchWrap');
+  if (rec.event === 'tourist_reject') {
+    batchWrap.style.display = 'flex';
+    const cur = parseInt(rec.batch_size, 10) || 1;
+    document.getElementById('recBatchBtns').innerHTML = [1, 2, 3, 4, 5, 6, 8, 10].map(n =>
+      `<button type="button" class="${n === cur ? 'btn-dark' : 'btn-red'} sm-btn" onclick="setRejectBatch(${n})">${n}人</button>`
+    ).join('');
+  } else {
+    batchWrap.style.display = 'none';
+  }
+
+  // 若为游客 3 闸机事件，支持一键改判结果类型（保留精确耗时）
+  const swapWrap = document.getElementById('recModalSwapWrap');
+  const swapBtns = document.getElementById('recModalSwapBtns');
+  if (rec.role === 'tourist_gate' && ['L', 'M', 'R'].includes(rec.gate)) {
+    const opts = rec.gate === 'L'
+      ? [
+          ['tourist_left_manual', '⚠ 手输/人工', 'btn-orange'],
+          ['tourist_left_normal', '✓ 普通刷过', 'btn-green'],
+          ['tourist_reject', '✕ 劝离', 'btn-red']
+        ]
+      : [
+          ['tourist_normal', '✓ 刷证过', 'btn-green'],
+          ['tourist_to_left', '↪ 转左道', 'btn-orange'],
+          ['tourist_reject', '✕ 劝离', 'btn-red']
+        ];
+    swapBtns.innerHTML = opts.map(([ev, label, cls]) => {
+      const disabled = ev === rec.event ? 'style="opacity:0.4;pointer-events:none;"' : '';
+      return `<button class="${cls} sm-btn" ${disabled} onclick="changeRecordEvent(${rec.id},'${ev}')">${label}</button>`;
+    }).join('');
+    swapWrap.style.display = 'flex';
+  } else {
+    swapWrap.style.display = 'none';
+  }
+
+  // 若为计时事件且对应槽位当前空闲（或刚被 autoChain 重置不超过 30s），允许恢复原起点继续计时
+  const slot = timerSlotForRecord(rec);
+  const resumeBtn = document.getElementById('recModalResumeBtn');
+  const canResume = slot && rec.start_epoch_ms && (
+    !timers[slot] ||
+    (rec.role === 'tourist_gate' && Math.abs(timers[slot] - rec.epoch_ms) < 1500)
+  );
+  resumeBtn.style.display = canResume ? 'block' : 'none';
+
+  document.getElementById('recModal').classList.add('show');
+}
+
+function setRejectBatch(n) {
+  const rec = records.find(r => r.id === selectedRecId);
+  const num = parseInt(n, 10);
+  if (!rec || rec.event !== 'tourist_reject' || !num || num < 1 || num > 99) return;
+  rec.batch_size = num;
+  saveState();
+  renderAll();
+  openRecModal(rec.id);
+  showToast(`已把 #${rec.id} 劝离人数改为 ${num} 人`);
+}
+
+function changeRecordEvent(id, newEvent) {
+  const rec = records.find(r => r.id === id);
+  if (!rec) return;
+  const wasToLeft = rec.event === 'tourist_to_left';
+  let extra = '';
+  if (wasToLeft && newEvent !== 'tourist_to_left') extra = detachTransfer(rec);
+  rec.event = newEvent;
+  if (newEvent === 'tourist_reject') {
+    if (rec.batch_size === '' || rec.batch_size == null) rec.batch_size = 1;
+  } else {
+    rec.batch_size = '';
+  }
+  if (!wasToLeft && newEvent === 'tourist_to_left' && (rec.gate === 'M' || rec.gate === 'R')) {
+    extra = armLeftAfterTransfer(rec.id, Date.now());
+  }
+  saveState();
+  syncTimerUI();
+  saveRuntime();
+  renderAll();
+  closeModal('recModal');
+  showToast(`已将 #${id} 改判为「${EVENT_CN[newEvent]}」${extra ? ' · ' + extra : ''}`);
+}
+
+function resumeRecordTimer() {
+  const idx = records.findIndex(r => r.id === selectedRecId);
+  if (idx === -1) return;
+  const rec = records[idx];
+  const slot = timerSlotForRecord(rec);
+  if (!slot || !rec.start_epoch_ms) return;
+  if (slot === 'TL' && leftRunRecId != null) {
+    leftWait.unshift({ recId: leftRunRecId });
+    leftRunRecId = null;
+  }
+  detachTransfer(rec);
+  records.splice(idx, 1);
+  timers[slot] = Number(rec.start_epoch_ms);
+  saveState();
+  saveRuntime();
+  syncTimerUI();
+  renderAll();
+  closeModal('recModal');
+  showToast(`已恢复 #${rec.id} 原计时器继续运行`);
+}
+
+function deleteSelectedRecord() {
+  const idx = records.findIndex(r => r.id === selectedRecId);
+  if (idx === -1) return;
+  const removed = records.splice(idx, 1)[0];
+  const extra = detachTransfer(removed);
+  saveState();
+  syncTimerUI();
+  saveRuntime();
+  renderAll();
+  closeModal('recModal');
+  showToast(`已删除 #${removed.id} (${EVENT_CN[removed.event] || removed.event})${extra ? ' · ' + extra : ''}`);
+}
+
+function undoLast() {
+  if (!records.length) { showToast('没有可撤销的记录'); return; }
+  const removed = records.pop();
+  const extra = detachTransfer(removed);
+  saveState();
+  syncTimerUI();
+  saveRuntime();
+  renderAll();
+  showToast(`已撤销末条 #${removed.id} (${EVENT_CN[removed.event] || removed.event})${extra ? ' · ' + extra : ''}`);
+}
+
+function openClearModal() {
+  const anyRunning = Object.values(timers).some(Boolean);
+  if (!records.length && !anyRunning) {
+    showToast('当前没有记录或运行中的计时器');
+    return;
+  }
+  document.getElementById('clearModalDesc').textContent =
+    `当前共有 ${records.length} 条采集记录${anyRunning ? '（含正在运行的计时器）' : ''}。清空后不可恢复，强烈建议先点下方绿色按钮复制 CSV 备份！`;
+  document.getElementById('clearModal').classList.add('show');
+}
+
+function confirmClearAll() {
+  records = [];
+  checkedRules = {};
+  for (const k of Object.keys(timers)) timers[k] = null;
+  leftWait = [];
+  leftRunRecId = null;
+  rejectFreeze = null;
+  splitState = emptySplit();
+  document.getElementById('tourQInput').value = '0';
+  document.getElementById('photoInput').value = '0';
+  lastTourVibBucket = 0;
+  lastPhotoVibBucket = 0;
+  saveState();
+  saveRuntime();
+  syncTimerUI();
+  renderAll();
+  renderSplit();
+  closeModal('clearModal');
+  showToast('已清空全部记录与计时器');
+}
+
+/* ========== CSV 构建与导出（严格遵守 13 列规范） ========== */
+function buildCSV(withBOM) {
+  const header = 'record_id,role,timestamp_iso,time_hms,epoch_ms,event,gate,batch_size,value,start_hms,start_epoch_ms,duration_sec,note';
+  const esc = v => {
+    const s = String(v ?? '');
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = records.map(r =>
+    [r.id, r.role, r.timestamp_iso, r.time_hms, r.epoch_ms, r.event, r.gate, r.batch_size, r.value, r.start_hms, r.start_epoch_ms, r.duration_sec, r.note].map(esc).join(',')
+  );
+  return (withBOM ? '\uFEFF' : '') + [header, ...lines].join('\n');
+}
+
+function copyCSV() {
+  if (!records.length) { showToast('暂无数据可复制'); return; }
+  const csv = buildCSV(false);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(csv)
+      .then(() => showToast(`✓ 已复制 ${records.length} 条 CSV，可直接粘贴发微信`, 2200))
+      .catch(() => fallbackCopy(csv));
+  } else {
+    fallbackCopy(csv);
+  }
+}
+
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.top = '0';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(ta);
+  if (ok) {
+    showToast(`✓ 已复制 ${records.length} 条 CSV，可直接粘贴发微信`, 2200);
+  } else {
+    document.getElementById('copyArea').value = text;
+    document.getElementById('copyModal').classList.add('show');
+  }
+}
+
+function selectCopyArea() {
+  const ta = document.getElementById('copyArea');
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, ta.value.length);
+  try {
+    if (document.execCommand('copy')) {
+      showToast('✓ 已复制全部 CSV');
+      closeModal('copyModal');
+      return;
+    }
+  } catch (e) {}
+  showToast('已全选文本，请长按文本框点「复制/拷贝」', 2400);
+}
+
+function inferExportRoleTag() {
+  const roles = new Set(records.map(r => r.role));
+  if (roles.size === 1) {
+    const only = [...roles][0];
+    if (only === 'tourist_gate') return 't1_gate';
+    if (only === 'tourist_flow') return 't2_queue';
+    if (only === 'campus' || only === 'campus_photo') return 't3_campus';
+  }
+  if (roles.size === 2 && roles.has('campus') && roles.has('campus_photo')) return 't3_campus';
+  if (roles.size > 1) return 'mixed';
+  return document.querySelector('.tab.active')?.dataset.tab || 't1';
+}
+
+function downloadCSV() {
+  if (!records.length) { showToast('暂无数据可下载'); return; }
+  const csv = buildCSV(true);
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const d = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const tag = `${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  const roleTag = inferExportRoleTag();
+  a.href = url;
+  a.download = `westgate_${roleTag}_${tag}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  showToast('已触发下载（若微信内拦截请点左侧「复制 CSV」）', 2400);
+}
+
+/* ========== 界面刷新 & 时钟循环 ========== */
+const EVENT_CN = {
+  tourist_left_manual: '左道手输/人工',
+  tourist_left_normal: '左道普通刷过',
+  tourist_normal: '刷证通过',
+  tourist_to_left: '失败转左道',
+  tourist_reject: '劝离',
+  tourist_arrival: '游客入队',
+  tourist_renege: '中途放弃',
+  tourist_queue: '蛇形队长',
+  tourist_wait: '实测等待',
+  campus_walk: '师生步行',
+  campus_bike: '师生骑车',
+  campus_queue: '师生队长',
+  campus_service: '师生刷卡',
+  photo_count: '北侧打卡数',
+  photo_duration: '拍照时长',
+  note: '备注'
+};
+
+function renderAll() {
+  document.getElementById('totalRecs').textContent = `总记录: ${records.length} 条（点任意行可纠错/删除）`;
+
+  let cntLManual = 0, cntLNorm = 0, cntLRej = 0;
+  let cntMNorm = 0, cntMTotal = 0, cntRNorm = 0, cntRTotal = 0;
+  let sumToL = 0, sumRejBatch = 0, sumRejPeople = 0;
+  let tourBatch = 0, tourPeople = 0, tourRenege = 0, waitCnt = 0;
+  let campPeople = 0, campSrv = 0, photoDur = 0;
+  let latestCampusQ = null;
+  lastTourSnapEpoch = null;
+  lastPhotoSnapEpoch = null;
+
+  for (const r of records) {
+    if (r.role === 'tourist_gate') {
+      if (r.gate === 'L') {
+        if (r.event === 'tourist_left_manual') cntLManual++;
+        else if (r.event === 'tourist_left_normal') cntLNorm++;
+        else if (r.event === 'tourist_reject') cntLRej++;
+      }
+      if (r.gate === 'M') {
+        cntMTotal++;
+        if (r.event === 'tourist_normal') cntMNorm++;
+      }
+      if (r.gate === 'R') {
+        cntRTotal++;
+        if (r.event === 'tourist_normal') cntRNorm++;
+      }
+      if (r.event === 'tourist_to_left') sumToL++;
+      if (r.event === 'tourist_reject') {
+        sumRejBatch++;
+        sumRejPeople += Number(r.batch_size || 1);
+      }
+    }
+    if (r.event === 'tourist_arrival') { tourBatch++; tourPeople += Number(r.batch_size || 0); }
+    if (r.event === 'tourist_renege') tourRenege += Number(r.batch_size || 1);
+    if (r.event === 'tourist_queue') lastTourSnapEpoch = r.epoch_ms;
+    if (r.event === 'tourist_wait') waitCnt++;
+    if (r.event === 'campus_walk' || r.event === 'campus_bike') campPeople += Number(r.batch_size || 0);
+    if (r.event === 'campus_service') campSrv++;
+    if (r.event === 'campus_queue') latestCampusQ = Number(r.value);
+    if (r.event === 'photo_count') lastPhotoSnapEpoch = r.epoch_ms;
+    if (r.event === 'photo_duration') photoDur++;
+  }
+
+  // 精确对齐 AGENTS.md 样本目标口径：纯净刷证通过 (80~100+) 与纯净左道特殊件 (30~50+)
+  const totalMRNorm = cntMNorm + cntRNorm;
+  const sumNormEl = document.getElementById('sumNorm');
+  sumNormEl.textContent = `刷证过(M+R): ${totalMRNorm}/80+`;
+  sumNormEl.classList.toggle('target-ok', totalMRNorm >= 80);
+
+  const sumManualEl = document.getElementById('sumManual');
+  sumManualEl.textContent = `左特殊(L): ${cntLManual}/30+`;
+  sumManualEl.classList.toggle('target-ok', cntLManual >= 30);
+
+  document.getElementById('sumLNorm').textContent = `左普刷: ${cntLNorm}`;
+  document.getElementById('sumToL').textContent = `转左: ${sumToL}`;
+  document.getElementById('sumRej').textContent = `劝离: ${sumRejBatch}批/${sumRejPeople}人`;
+
+  document.getElementById('cnt_TL').textContent = `特殊 ${cntLManual} · 普刷 ${cntLNorm}${cntLRej ? ` · 退${cntLRej}` : ''}`;
+  document.getElementById('cnt_TM').textContent = `刷过 ${cntMNorm} / 共 ${cntMTotal}`;
+  document.getElementById('cnt_TR').textContent = `刷过 ${cntRNorm} / 共 ${cntRTotal}`;
+
+  document.getElementById('tourArrTotal').textContent = `${tourBatch}批 / ${tourPeople}人 · 弃${tourRenege}`;
+  document.getElementById('waitCnt').textContent = `已测 ${waitCnt} 人`;
+
+  document.getElementById('campusArrTotal').textContent = `累计 ${campPeople} 人`;
+  document.getElementById('campusSrvCnt').textContent = `已抽测 ${campSrv} 次`;
+  document.getElementById('campusQLast').textContent = latestCampusQ === null ? '最近记录: 未记' : `最近记录: ${latestCampusQ}人`;
+  document.querySelectorAll('#campusQGrid .q-btn').forEach(b => {
+    const qAttr = b.dataset.q;
+    const isSel = latestCampusQ !== null && (
+      (qAttr === 'custom' && latestCampusQ >= 5) ||
+      (qAttr !== 'custom' && Number(qAttr) === latestCampusQ)
+    );
+    b.classList.toggle('sel', isSel);
+  });
+  document.getElementById('photoDurCnt').textContent = `已抽测拍照时长: ${photoDur} 组（有空抽测 15~20 组即可）`;
+
+  const listEl = document.getElementById('logList');
+  const recent = records.slice(-40).reverse();
+  listEl.innerHTML = recent.map(r => {
+    const splitText = (r.gate === 'SPLIT' && r.note && r.note.includes('棚口分流'))
+      ? r.note.slice(r.note.indexOf('棚口分流'))
+      : '';
+    const detail = splitText ? [splitText] : [
+      r.gate ? `[${r.gate}]` : '',
+      r.batch_size !== '' && r.batch_size != null ? `${r.event === 'tourist_renege' ? '-' : '+'}${r.batch_size}人` : '',
+      r.value !== '' && r.value != null ? `${r.value}人` : '',
+      r.duration_sec !== '' && r.duration_sec != null ? `${r.duration_sec}s` : '',
+      r.note ? r.note : ''
+    ].filter(Boolean).join(' ');
+    return `<div class="log-item" onclick="openRecModal(${r.id})"><span>#${r.id} ${escapeHtml(r.time_hms)}</span><span class="log-right">${escapeHtml(EVENT_CN[r.event] || r.event)} ${escapeHtml(detail)}<span class="log-edit-tag">改/删</span></span></div>`;
+  }).join('') || '<div style="color:#9ca3af;text-align:center;padding:12px;">尚无记录，点击上方按钮开始打点</div>';
+}
+
+function updateSnapBadge(id, epoch, initLabel, activeTabMatch) {
+  const badge = document.getElementById(id);
+  if (epoch) {
+    const sec = Math.max(0, Math.floor((Date.now() - epoch) / 1000));
+    badge.classList.remove('init-needed');
+    if (sec >= 300) {
+      badge.textContent = `⏰ 满5分钟! (${fmtMMSS(sec)})`;
+      badge.classList.add('overdue');
+      // 仅当前处在该分工 Tab 时触发振动提醒（满5分钟振一次，之后每超2分钟再提醒）
+      if (activeTabMatch) {
+        const bucket = Math.floor((sec - 300) / 120) + 1;
+        if (id === 'tourSnapAge' && bucket > lastTourVibBucket) {
+          lastTourVibBucket = bucket;
+          vibrate([180, 80, 180]);
+          showToast('⏰ 已满 5 分钟，请数一次蛇形队列人数！', 2600);
+        }
+        if (id === 'photoSnapAge' && bucket > lastPhotoVibBucket) {
+          lastPhotoVibBucket = bucket;
+          vibrate([180, 80, 180]);
+          showToast('⏰ 已满 5 分钟，请抬头记一次北侧打卡人数！', 2600);
+        }
+      }
+    } else {
+      badge.textContent = `距上次: ${fmtMMSS(sec)}`;
+      badge.classList.remove('overdue');
+    }
+  } else {
+    badge.textContent = initLabel;
+    badge.classList.remove('overdue');
+    badge.classList.add('init-needed');
+  }
+}
+
+setInterval(() => {
+  const now = new Date();
+  document.getElementById('wallClock').textContent = fmtClockWithDate(now);
+  const nowMs = now.getTime();
+
+  for (const k of ['TL', 'TM', 'TR']) {
+    if (timers[k]) {
+      const endMs = (rejectFreeze && rejectFreeze.key === k) ? rejectFreeze.frozenAt : nowMs;
+      const elapsedSec = (endMs - timers[k]) / 1000;
+      const tmEl = document.getElementById('tm_' + k);
+      tmEl.textContent = elapsedSec.toFixed(1) + 's';
+      const staleLimit = k === 'TL' ? 90 : 45;
+      const isStale = elapsedSec >= staleLimit;
+      document.getElementById('box_' + k).classList.toggle('stale', isStale);
+      tmEl.classList.toggle('stale-txt', isStale);
+    }
+  }
+  for (const k of ['CL', 'CR', 'PH']) {
+    if (timers[k]) {
+      document.getElementById('tm_' + k).textContent = ((nowMs - timers[k]) / 1000).toFixed(1) + 's';
+    }
+  }
+  for (const k of ['WA', 'WB']) {
+    if (timers[k]) {
+      document.getElementById('tm_' + k).textContent = fmtMMSS((nowMs - timers[k]) / 1000);
+    }
+  }
+
+  const activeTab = document.querySelector('.tab.active')?.dataset.tab;
+  updateSnapBadge('tourSnapAge', lastTourSnapEpoch, '⚠ 请先记初始队长', activeTab === 't2');
+  updateSnapBadge('photoSnapAge', lastPhotoSnapEpoch, '⚠ 请先记初始人数', activeTab === 't3');
+  if (splitState.running || splitState.startMs) updateSplitClock(nowMs);
+}, 100);
+
+loadState();
+</script>
+</body>
+</html>

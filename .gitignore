@@ -1,0 +1,47 @@
+# =========================================================
+# Arena 16.20 Runtime, Compiled & Backup Artifacts
+# =========================================================
+*.Backup.doe
+*.p
+*.opw
+*.out
+*.err
+*.dsn
+*.db
+*.ldb
+*.accdb
+*.mde
+*.mdb
+*_rpt.xlsm
+_tmp_*
+Model[0-9]*.doe
+Model[0-9]*.*
+
+# Output Analyzer temporary .dat/.dgr scratch files (uncomment if tracking official .dat)
+# *.dat
+# *.dgr
+
+# =========================================================
+# Python & Virtual Environments
+# =========================================================
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# =========================================================
+# OS, Editor & Office Lock Files
+# =========================================================
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*
+*.tmp
+*.bak
+*.log
+.vscode/
+.idea/

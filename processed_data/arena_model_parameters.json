@@ -1,0 +1,408 @@
+{
+  "initial_backlog_people": 266,
+  "simulation_length_min": 90.0,
+  "visitor_batch_disc": "DISC(0.6318, 1, 0.8376, 2, 0.9314, 3, 0.9627, 4, 0.9844, 5, 0.9928, 6, 0.9988, 7, 1.0, 14)",
+  "visitor_type_disc": "DISC(0.6783, 1, 0.7352, 2, 0.7655, 3, 0.8411, 4, 0.9523, 5, 1.0, 6)",
+  "visitor_type_shares": {
+    "1_Normal_ID": 0.6783,
+    "2_Stroller_Luggage_Card": 0.0569,
+    "3_Left_Manual_ID": 0.0303,
+    "4_Free_Child": 0.0756,
+    "5_Reject_NoBooking": 0.1112,
+    "6_Reject_Campus": 0.0477
+  },
+  "p_rework_to_left": 0.0361,
+  "campus_walk_batches_per_hr": 205.29,
+  "campus_bike_batches_per_hr": 170.64,
+  "campus_walk_batch_disc": "DISC(0.7452, 1, 0.9649, 2, 1.0, 3)",
+  "campus_bike_batch_disc": "DISC(0.9808, 1, 1.0, 2)",
+  "arrival_schedule_5min": [
+    {
+      "bucket_idx": 0,
+      "time_window": "13:00-13:05",
+      "sim_min_start": 0.0,
+      "sim_min_end": 5.0,
+      "effective_obs_min": 2.458,
+      "observed_batches": 13,
+      "observed_people": 18,
+      "arena_schedule_batches_per_hr": 317.37,
+      "people_per_min": 7.32
+    },
+    {
+      "bucket_idx": 1,
+      "time_window": "13:05-13:10",
+      "sim_min_start": 5.0,
+      "sim_min_end": 10.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 40,
+      "observed_people": 67,
+      "arena_schedule_batches_per_hr": 480.0,
+      "people_per_min": 13.4
+    },
+    {
+      "bucket_idx": 2,
+      "time_window": "13:10-13:15",
+      "sim_min_start": 10.0,
+      "sim_min_end": 15.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 25,
+      "observed_people": 59,
+      "arena_schedule_batches_per_hr": 300.0,
+      "people_per_min": 11.8
+    },
+    {
+      "bucket_idx": 3,
+      "time_window": "13:15-13:20",
+      "sim_min_start": 15.0,
+      "sim_min_end": 20.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 41,
+      "observed_people": 84,
+      "arena_schedule_batches_per_hr": 492.0,
+      "people_per_min": 16.8
+    },
+    {
+      "bucket_idx": 4,
+      "time_window": "13:20-13:25",
+      "sim_min_start": 20.0,
+      "sim_min_end": 25.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 30,
+      "observed_people": 51,
+      "arena_schedule_batches_per_hr": 360.0,
+      "people_per_min": 10.2
+    },
+    {
+      "bucket_idx": 5,
+      "time_window": "13:25-13:30",
+      "sim_min_start": 25.0,
+      "sim_min_end": 30.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 47,
+      "observed_people": 61,
+      "arena_schedule_batches_per_hr": 564.0,
+      "people_per_min": 12.2
+    },
+    {
+      "bucket_idx": 6,
+      "time_window": "13:30-13:35",
+      "sim_min_start": 30.0,
+      "sim_min_end": 35.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 26,
+      "observed_people": 66,
+      "arena_schedule_batches_per_hr": 312.0,
+      "people_per_min": 13.2
+    },
+    {
+      "bucket_idx": 7,
+      "time_window": "13:35-13:40",
+      "sim_min_start": 35.0,
+      "sim_min_end": 40.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 86,
+      "observed_people": 111,
+      "arena_schedule_batches_per_hr": 1032.0,
+      "people_per_min": 22.2
+    },
+    {
+      "bucket_idx": 8,
+      "time_window": "13:40-13:45",
+      "sim_min_start": 40.0,
+      "sim_min_end": 45.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 57,
+      "observed_people": 90,
+      "arena_schedule_batches_per_hr": 684.0,
+      "people_per_min": 18.0
+    },
+    {
+      "bucket_idx": 9,
+      "time_window": "13:45-13:50",
+      "sim_min_start": 45.0,
+      "sim_min_end": 50.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 69,
+      "observed_people": 97,
+      "arena_schedule_batches_per_hr": 828.0,
+      "people_per_min": 19.4
+    },
+    {
+      "bucket_idx": 10,
+      "time_window": "13:50-13:55",
+      "sim_min_start": 50.0,
+      "sim_min_end": 55.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 38,
+      "observed_people": 64,
+      "arena_schedule_batches_per_hr": 456.0,
+      "people_per_min": 12.8
+    },
+    {
+      "bucket_idx": 11,
+      "time_window": "13:55-14:00",
+      "sim_min_start": 55.0,
+      "sim_min_end": 60.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 48,
+      "observed_people": 73,
+      "arena_schedule_batches_per_hr": 576.0,
+      "people_per_min": 14.6
+    },
+    {
+      "bucket_idx": 12,
+      "time_window": "14:00-14:05",
+      "sim_min_start": 60.0,
+      "sim_min_end": 65.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 68,
+      "observed_people": 116,
+      "arena_schedule_batches_per_hr": 816.0,
+      "people_per_min": 23.2
+    },
+    {
+      "bucket_idx": 13,
+      "time_window": "14:05-14:10",
+      "sim_min_start": 65.0,
+      "sim_min_end": 70.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 44,
+      "observed_people": 79,
+      "arena_schedule_batches_per_hr": 528.0,
+      "people_per_min": 15.8
+    },
+    {
+      "bucket_idx": 14,
+      "time_window": "14:10-14:15",
+      "sim_min_start": 70.0,
+      "sim_min_end": 75.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 56,
+      "observed_people": 96,
+      "arena_schedule_batches_per_hr": 672.0,
+      "people_per_min": 19.2
+    },
+    {
+      "bucket_idx": 15,
+      "time_window": "14:15-14:20",
+      "sim_min_start": 75.0,
+      "sim_min_end": 80.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 40,
+      "observed_people": 63,
+      "arena_schedule_batches_per_hr": 480.0,
+      "people_per_min": 12.6
+    },
+    {
+      "bucket_idx": 16,
+      "time_window": "14:20-14:25",
+      "sim_min_start": 80.0,
+      "sim_min_end": 85.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 34,
+      "observed_people": 82,
+      "arena_schedule_batches_per_hr": 408.0,
+      "people_per_min": 16.4
+    },
+    {
+      "bucket_idx": 17,
+      "time_window": "14:25-14:30",
+      "sim_min_start": 85.0,
+      "sim_min_end": 90.0,
+      "effective_obs_min": 5.0,
+      "observed_batches": 69,
+      "observed_people": 109,
+      "arena_schedule_batches_per_hr": 828.0,
+      "people_per_min": 21.8
+    }
+  ],
+  "service_fits_sec": {
+    "sun_gate_mid_normal": {
+      "dist": "Gamma",
+      "arena_expr": "GAMM(0.940, 4.871)",
+      "ks_stat": 0.0931,
+      "ks_p": 0.3795,
+      "implied_mean": 4.58
+    },
+    "sun_gate_right_normal": {
+      "dist": "Lognormal",
+      "arena_expr": "LOGN(5.958, 3.632)",
+      "ks_stat": 0.0798,
+      "ks_p": 0.5543,
+      "implied_mean": 5.958
+    },
+    "sun_gate_left_card": {
+      "dist": "Weibull",
+      "arena_expr": "WEIB(6.881, 1.644)",
+      "ks_stat": 0.1601,
+      "ks_p": 0.781,
+      "implied_mean": 6.155
+    },
+    "sun_gate_left_manual": {
+      "dist": "Lognormal",
+      "arena_expr": "LOGN(17.181, 14.255)",
+      "ks_stat": 0.1557,
+      "ks_p": 0.9735,
+      "implied_mean": 17.181
+    },
+    "sun_gate_mid_fail_to_left": {
+      "dist": "Weibull",
+      "arena_expr": "WEIB(11.521, 4.203)",
+      "ks_stat": 0.2001,
+      "ks_p": 0.8939,
+      "implied_mean": 10.472
+    },
+    "sun_shed_reject_delay": {
+      "dist": "Gamma",
+      "arena_expr": "GAMM(4.396, 2.269)",
+      "ks_stat": 0.1103,
+      "ks_p": 0.8886,
+      "implied_mean": 9.975
+    },
+    "sat_campus_service": {
+      "dist": "Shifted Lognormal",
+      "arena_expr": "1.33 + LOGN(5.381, 5.280)",
+      "ks_stat": 0.0478,
+      "ks_p": 0.9398,
+      "implied_mean": 6.711
+    },
+    "sat_photo_duration": {
+      "dist": "Weibull",
+      "arena_expr": "WEIB(7.990, 3.811)",
+      "ks_stat": 0.1529,
+      "ks_p": 0.7104,
+      "implied_mean": 7.222
+    }
+  },
+  "service_stats_sec": {
+    "sun_gate_mid_normal": {
+      "n": 92,
+      "min": 0.78,
+      "median": 4.415,
+      "mean": 4.58,
+      "std": 2.189,
+      "max": 15.85
+    },
+    "sun_gate_right_normal": {
+      "n": 95,
+      "min": 1.16,
+      "median": 5.05,
+      "mean": 6.002,
+      "std": 4.133,
+      "max": 28.83
+    },
+    "sun_gate_left_card": {
+      "n": 15,
+      "min": 0.52,
+      "median": 6.82,
+      "mean": 6.231,
+      "std": 3.655,
+      "max": 12.0
+    },
+    "sun_gate_left_manual": {
+      "n": 8,
+      "min": 3.82,
+      "median": 14.015,
+      "mean": 16.918,
+      "std": 12.638,
+      "max": 43.28
+    },
+    "sun_gate_mid_fail_to_left": {
+      "n": 7,
+      "min": 6.52,
+      "median": 10.22,
+      "mean": 10.433,
+      "std": 3.093,
+      "max": 14.52
+    },
+    "sun_shed_reject_delay": {
+      "n": 25,
+      "min": 1.71,
+      "median": 7.85,
+      "mean": 9.975,
+      "std": 6.546,
+      "max": 24.45
+    },
+    "sat_campus_service": {
+      "n": 117,
+      "min": 1.56,
+      "median": 4.98,
+      "mean": 6.593,
+      "std": 4.43,
+      "max": 26.36
+    },
+    "sat_photo_duration": {
+      "n": 19,
+      "min": 2.82,
+      "median": 7.54,
+      "mean": 7.201,
+      "std": 2.273,
+      "max": 10.63
+    }
+  },
+  "split_windows": [
+    {
+      "end_hms": "13:04:45",
+      "mr": 79.0,
+      "left": 3.0,
+      "child": 9.0,
+      "rej_batch": 2.0,
+      "rej_people": 3.0,
+      "window_sec": 304.38
+    },
+    {
+      "end_hms": "13:17:21",
+      "mr": 59.0,
+      "left": 11.0,
+      "child": 6.0,
+      "rej_batch": 4.0,
+      "rej_people": 7.0,
+      "window_sec": 303.21
+    },
+    {
+      "end_hms": "13:38:06",
+      "mr": 46.0,
+      "left": 1.0,
+      "child": 6.0,
+      "rej_batch": 12.0,
+      "rej_people": 34.0,
+      "window_sec": 303.61
+    },
+    {
+      "end_hms": "13:48:06",
+      "mr": 39.0,
+      "left": 12.0,
+      "child": 6.0,
+      "rej_batch": 6.0,
+      "rej_people": 10.0,
+      "window_sec": 303.21
+    },
+    {
+      "end_hms": "14:11:01",
+      "mr": 33.0,
+      "left": 0.0,
+      "child": 5.0,
+      "rej_batch": 10.0,
+      "rej_people": 17.0,
+      "window_sec": 301.95
+    },
+    {
+      "end_hms": "14:19:38",
+      "mr": 43.0,
+      "left": 14.0,
+      "child": 6.0,
+      "rej_batch": 1.0,
+      "rej_people": 3.0,
+      "window_sec": 309.71
+    },
+    {
+      "end_hms": "14:26:22",
+      "mr": 51.0,
+      "left": 4.0,
+      "child": 1.0,
+      "rej_batch": 4.0,
+      "rej_people": 8.0,
+      "window_sec": 309.88
+    }
+  ]
+}

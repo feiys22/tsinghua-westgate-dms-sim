@@ -1,0 +1,9 @@
+﻿dataset,raw_n,clean_n,removed_outliers,min_sec,median_sec,mean_sec,std_sec,max_sec,best_dist,arena_expression_sec,ks_stat,ks_p_value
+sun_gate_mid_normal,92,92,0,0.78,4.415,4.58,2.189,15.85,Gamma,"GAMM(0.940, 4.871)",0.0931,0.3795
+sun_gate_right_normal,95,95,0,1.16,5.05,6.002,4.133,28.83,Lognormal,"LOGN(5.958, 3.632)",0.0798,0.5543
+sun_gate_left_card,15,15,0,0.52,6.82,6.231,3.655,12.0,Weibull,"WEIB(6.881, 1.644)",0.1601,0.781
+sun_gate_left_manual,8,8,0,3.82,14.015,16.918,12.638,43.28,Lognormal,"LOGN(17.181, 14.255)",0.1557,0.9735
+sun_gate_mid_fail_to_left,7,7,0,6.52,10.22,10.433,3.093,14.52,Weibull,"WEIB(11.521, 4.203)",0.2001,0.8939
+sun_shed_reject_delay,25,25,0,1.71,7.85,9.975,6.546,24.45,Gamma,"GAMM(4.396, 2.269)",0.1103,0.8886
+sat_campus_service,117,117,0,1.56,4.98,6.593,4.43,26.36,Shifted Lognormal,"1.33 + LOGN(5.381, 5.280)",0.0478,0.9398
+sat_photo_duration,19,19,0,2.82,7.54,7.201,2.273,10.63,Weibull,"WEIB(7.990, 3.811)",0.1529,0.7104

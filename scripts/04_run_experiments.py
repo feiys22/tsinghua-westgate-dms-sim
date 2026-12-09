@@ -197,14 +197,16 @@ def attach_experiment_probes(builder, m, scen_id):
       - 在 Update Tidal Queue Snap 中顺手写入 5 分钟间隔队长快照数组 Arr_QSnap(1..19);
       - 将 Output Analyzer .dat 导出路径重定向至 processed_data/output_analyzer_dat/。
     """
-    # 1. 找到需要挂载的模块并重定向 .dat 路径
+    # 1. 递归扫描顶层与全部 Submodel 中的模块，重定向 .dat 路径
     by_name = {}
-    for i in range(1, m.Modules.Count + 1):
-        md = m.Modules.Item(i)
-        try:
-            by_name[md.Data("Name")] = md
-        except Exception:
-            pass
+    targets = [m] + [m.Submodels.Item(k).Model for k in range(1, m.Submodels.Count + 1)]
+    for tm in targets:
+        for i in range(1, tm.Modules.Count + 1):
+            md = tm.Modules.Item(i)
+            try:
+                by_name[md.Data("Name")] = md
+            except Exception:
+                pass
 
     # 必须传纯 ASCII 相对文件名 (SIMAN 校验拒绝绝对路径中的中文目录!), 运行后再拷贝至 output_analyzer_dat/
     if "Out_Vis_Wait_Avg" in by_name:
@@ -215,18 +217,19 @@ def attach_experiment_probes(builder, m, scen_id):
     if "DStat_Total_Snake_Q" in by_name:
         by_name["DStat_Total_Snake_Q"].SetData("DOutputFile", f"{scen_id}_q_hist.dat")
 
-    # 零新增流程模块: 直接在 Update Visitor Counters 里追加 4 个只读累加变量记录 Early/Late 均值!
+    # 零新增流程模块: 直接在 Update Visitor KPI 里追加 4 个只读累加变量记录 Early/Late 均值 (严格用 Attr_WaitMin 不含出闸步行!)
     for vnm in ("Var_Early_Sum", "Var_Early_Cnt", "Var_Late_Sum", "Var_Late_Cnt"):
         builder.create_var(m, vnm, init_val=0, clear_opt="System")
 
-    asg_vis_ok = by_name["Update Visitor Counters"]
+    asg_vis_ok = by_name.get("Update Visitor KPI") or by_name["Update Visitor Counters"]
+    wait_expr = "Attr_WaitMin" if "Update Visitor KPI" in by_name else "(TNOW - Attr_ArriveTime)"
     extra_asg = [
-        ("Var_Early_Sum", "Var_Early_Sum + ((Attr_ArriveTime >= 4.0) && (Attr_ArriveTime <= 7.0)) * (TNOW - Attr_ArriveTime)"),
+        ("Var_Early_Sum", f"Var_Early_Sum + ((Attr_ArriveTime >= 4.0) && (Attr_ArriveTime <= 7.0)) * {wait_expr}"),
         ("Var_Early_Cnt", "Var_Early_Cnt + ((Attr_ArriveTime >= 4.0) && (Attr_ArriveTime <= 7.0))"),
-        ("Var_Late_Sum",  "Var_Late_Sum + (Attr_ArriveTime >= 33.0) * (TNOW - Attr_ArriveTime)"),
+        ("Var_Late_Sum",  f"Var_Late_Sum + (Attr_ArriveTime >= 33.0) * {wait_expr}"),
         ("Var_Late_Cnt",  "Var_Late_Cnt + (Attr_ArriveTime >= 33.0)"),
     ]
-    for idx, (vnm, expr) in enumerate(extra_asg, start=4):
+    for idx, (vnm, expr) in enumerate(extra_asg, start=5):
         asg_vis_ok.SetData(f"Type({idx})", "Variable")
         asg_vis_ok.SetData(f"VName({idx})", vnm)
         asg_vis_ok.SetData(f"Value({idx})", expr)

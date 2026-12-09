@@ -17,9 +17,9 @@ _tmp_*
 Model[0-9]*.doe
 Model[0-9]*.*
 
-# Output Analyzer temporary .dat/.dgr scratch files (uncomment if tracking official .dat)
-# *.dat
-# *.dgr
+# Output Analyzer scratch files inside arena_model/ (official 10-Rep .dat live in processed_data/output_analyzer_dat/)
+arena_model/*.dat
+*.dgr
 
 # =========================================================
 # Python & Virtual Environments

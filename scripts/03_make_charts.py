@@ -50,11 +50,11 @@ def main():
 
     ax1.plot(obs_t, obs_q, "o-", color="#1e293b", linewidth=2.2, markersize=6, label="周日实测队长快照 (18次)", zorder=5)
     if "S0_Baseline" in q_traj:
-        ax1.plot(sim_t, q_traj["S0_Baseline"], "s--", color="#2563eb", linewidth=2.2, markersize=5, label="Arena 现状仿真 (Baseline 平稳劝离)")
-    if "S0b_Baseline_BurstVal" in q_traj:
-        ax1.plot(sim_t, q_traj["S0b_Baseline_BurstVal"], "^-", color="#0ea5e9", linewidth=2.0, markersize=5, alpha=0.9, label="Arena 现状仿真 (含 13:22-13:33 保安集中劝离)")
+        ax1.plot(sim_t, q_traj["S0_Baseline"], "s--", color="#2563eb", linewidth=2.2, markersize=5, label="Arena 现状仿真 (S0 Baseline)")
+    if "S1_PreScreen" in q_traj:
+        ax1.plot(sim_t, q_traj["S1_PreScreen"], "^-", color="#0ea5e9", linewidth=1.9, markersize=4.8, alpha=0.88, label="方案1 源头预筛 (S1 Pre-Screen)")
     if "S4_Combined_Optimal" in q_traj:
-        ax1.plot(sim_t, q_traj["S4_Combined_Optimal"], "d-", color="#16a34a", linewidth=2.0, markersize=4.5, alpha=0.85, label="方案4 组合优化 (源头预筛 + 动态潮汐)")
+        ax1.plot(sim_t, q_traj["S4_Combined_Optimal"], "d-", color="#16a34a", linewidth=2.1, markersize=4.8, alpha=0.92, label="方案4 组合优化 (源头预筛 + 动态潮汐)")
 
     ax1.axvspan(22.5, 33.0, color="#fef3c7", alpha=0.45, label="实测集中劝离窗 (13:22-13:33)")
     ax1.set_title("图1a · 周日下午西门蛇形总队长：实测 vs Arena 仿真验证", fontsize=12, fontweight="bold")
@@ -69,27 +69,27 @@ def main():
     early_obs = [float(r["wait_min"]) for r in val_w if float(r["enter_sim_min"]) <= 10.0]
     late_obs = [float(r["wait_min"]) for r in val_w if float(r["enter_sim_min"]) >= 32.0]
     s0 = next((r for r in sc_rows if r["scenario"] == "S0_Baseline"), sc_rows[0])
-    s0b = next((r for r in sc_rows if r["scenario"] == "S0b_Baseline_BurstVal"), s0)
+    s4 = next((r for r in sc_rows if r["scenario"] == "S4_Combined_Optimal"), s0)
 
     cats = ["开场高峰队尾\n(13:04-13:07 进队)", "长队清空后\n(13:33-14:30 进队)"]
     obs_means = [np.mean(early_obs), np.mean(late_obs)]
     sim_s0_means = [float(s0["vis_early_wait_min"]), float(s0["vis_late_wait_min"])]
-    sim_s0b_means = [float(s0b["vis_early_wait_min"]), float(s0b["vis_late_wait_min"])]
+    sim_s4_means = [float(s4["vis_early_wait_min"]), float(s4["vis_late_wait_min"])]
 
     x = np.arange(len(cats))
     w = 0.25
     b1 = ax2.bar(x - w, obs_means, w, color="#1e293b", label="实测追踪均值")
-    b2 = ax2.bar(x, sim_s0_means, w, color="#2563eb", label="Arena Baseline")
-    b3 = ax2.bar(x + w, sim_s0b_means, w, color="#0ea5e9", label="Arena 含集中劝离")
+    b2 = ax2.bar(x, sim_s0_means, w, color="#2563eb", label="Arena S0 现状")
+    b3 = ax2.bar(x + w, sim_s4_means, w, color="#16a34a", label="Arena S4 组合优化")
     for bars in (b1, b2, b3):
         for bar in bars:
             h = bar.get_height()
-            ax2.text(bar.get_x() + bar.get_width() / 2, h + 0.35, f"{h:.2f}m", ha="center", va="bottom", fontsize=8.5)
-    ax2.set_title("图1b · 游客分段等待时间验证 (分钟)", fontsize=12, fontweight="bold")
+            ax2.text(bar.get_x() + bar.get_width() / 2, h + 0.28, f"{h:.2f}m", ha="center", va="bottom", fontsize=8.5)
+    ax2.set_title("图1b · 游客分段等待时间验证与优化对比 (分钟)", fontsize=12, fontweight="bold")
     ax2.set_xticks(x)
     ax2.set_xticklabels(cats, fontsize=10)
     ax2.set_ylabel("平均等待时间 (分钟)", fontsize=10)
-    ax2.set_ylim(0, max(obs_means + sim_s0_means + sim_s0b_means) * 1.25)
+    ax2.set_ylim(0, max(obs_means + sim_s0_means + sim_s4_means) * 1.25)
     ax2.grid(True, axis="y", linestyle="--", alpha=0.4)
     ax2.legend(fontsize=8.5)
 
@@ -102,7 +102,7 @@ def main():
     # ---------------------------------------------------------
     main_ids = [
         ("S0_Baseline", "S0 现状\nBaseline"),
-        ("S1_PreScreen_StrollerGuide", "S1 源头预筛\n+宽道引导"),
+        ("S1_PreScreen", "S1 源头预筛\n(无预约/误排)"),
         ("S2_StaticBorrow_1Gate", "S2 静态借道\n(1师生闸)"),
         ("S3_DynamicTidal_N40", "S3 动态潮汐\n(师生优先)"),
         ("S4_Combined_Optimal", "S4 组合优化\n(预筛+潮汐)"),
@@ -212,7 +212,7 @@ def main():
     ax1_r.set_ylabel("师生平均过闸耗时 (秒)", color="#dc2626", fontsize=10)
     ax1.grid(True, linestyle="--", alpha=0.4)
     lines = l1 + l2
-    ax1.legend(lines, [l.get_label() for l in lines], loc="upper left", fontsize=8.5)
+    ax1.legend(lines, [l.get_label() for l in lines], loc="upper center", fontsize=8.5)
 
     # 图 4b: 1.3x 高峰压力测试对比
     stress_ids = [

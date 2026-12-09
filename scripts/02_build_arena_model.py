@@ -148,6 +148,10 @@ def create_assign(m, name, items, pos):
         elif kind == "pic":
             a.SetData(f"Type({idx})", "Entity Picture")
             a.SetData(f"PicName({idx})", it[1])
+        elif kind == "other":
+            a.SetData(f"Type({idx})", "Other")
+            a.SetData(f"OtherName({idx})", it[1])
+            a.SetData(f"Value({idx})", it[2])
     return a
 
 
@@ -316,6 +320,23 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
     ]:
         create_res(m, rname, cap=1)
 
+    # 1.2 Set of Entity Picture (DMS-12 P45/P51 正统写法: 1 行表达式替代 4 个换图模块!)
+    pic_set = m.Modules.Create("BasicProcess", "Set", 2340, 13200)
+    pic_set.SetData("Name", "Set_Visitor_Pics")
+    pic_set.SetData("Type", "Entity Picture")
+    for idx_p, pname in enumerate(
+        [
+            "Picture.WG_Normal",   # 1: 普通刷证游客
+            "Picture.WG_Stroller", # 2: 推婴儿车/拉杆箱游客
+            "Picture.WG_Normal",   # 3: 人工/护照核验游客
+            "Picture.WG_Normal",   # 4: 免票儿童
+            "Picture.WG_Reject",   # 5: 未预约劝离游客
+            "Picture.WG_Reject",   # 6: 误排师生
+        ],
+        start=1,
+    ):
+        pic_set.SetData(f"Picture Name({idx_p})", pname)
+
     # 仅显式注册带非抢占优先级的潮汐队列 (其余默认 FIFO 队列由 Hold/Process 自动创建，节省 SIMAN 对象!)
     q_tidal = m.Modules.Create("BasicProcess", "Queue", 2640, 13200)
     q_tidal.SetData("Name", "Tidal Shared Turnstile.Queue")
@@ -331,7 +352,7 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
         sched.SetData(f"Capacity({i})", str(rate))
         sched.SetData(f"Duration({i})", "5")
 
-    # Time-Persistent 统计量
+    # Time-Persistent + Frequency (DMS-10 拥堵等级) + Output (DMS-09/13 Output Analyzer .dat 接口)
     st_q = m.Modules.Create("AdvancedProcess", "Statistic", 4200, 13200)
     st_q.SetData("Name", "DStat_Total_Snake_Q")
     st_q.SetData("Type", "Time-Persistent")
@@ -343,6 +364,43 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
     st_t.SetData("Type", "Time-Persistent")
     st_t.SetData("DExp", "Var_TidalOpen")
     st_t.SetData("DLabel", "Tidal_Gate_Active")
+
+    st_freq = m.Modules.Create("AdvancedProcess", "Statistic", 5000, 13200)
+    st_freq.SetData("Name", "Freq_Sidewalk_Congestion")
+    st_freq.SetData("Type", "Frequency")
+    st_freq.SetData("ValueState", "Value")
+    st_freq.SetData("FValue", "Var_Upstream_Q + NQ(South Snake Queue.Queue)")
+    st_freq.SetData("FLabel", "Sidewalk_Congestion_Level")
+    for c_idx, (vr, v1, v2, clbl) in enumerate(
+        [
+            ("Constant", "0", "", "Empty_0"),
+            ("Range", "0", "45", "Front_1_45"),
+            ("Range", "45", "100", "Moderate_46_100"),
+            ("Range", "100", "200", "Heavy_101_200"),
+        ],
+        start=1,
+    ):
+        st_freq.SetData(f"ValueRange({c_idx})", vr)
+        st_freq.SetData(f"Value1({c_idx})", v1)
+        if v2:
+            st_freq.SetData(f"Value2({c_idx})", v2)
+        st_freq.SetData(f"Category({c_idx})", clbl)
+        st_freq.SetData(f"ExcInc({c_idx})", "Include")
+
+    scen_stem = os.path.splitext(os.path.basename(save_path))[0]
+    st_out_vis = m.Modules.Create("AdvancedProcess", "Statistic", 5400, 13200)
+    st_out_vis.SetData("Name", "Out_Vis_Wait_Avg")
+    st_out_vis.SetData("Type", "Output")
+    st_out_vis.SetData("DExp", "TAVG(Tally_Vis_TotalWait)")
+    st_out_vis.SetData("DLabel", "Out_Vis_Wait_Min")
+    st_out_vis.SetData("DOutputFile", f"{scen_stem}_vis_wait.dat")
+
+    st_out_camp = m.Modules.Create("AdvancedProcess", "Statistic", 5800, 13200)
+    st_out_camp.SetData("Name", "Out_Campus_Wait_Avg")
+    st_out_camp.SetData("Type", "Output")
+    st_out_camp.SetData("DExp", "TAVG(Tally_Campus_WaitSec)")
+    st_out_camp.SetData("DLabel", "Out_Campus_Wait_Sec")
+    st_out_camp.SetData("DOutputFile", f"{scen_stem}_campus_wait.dat")
 
     # 拟合表达式 (100% 沿用已标定结果)
     fits = PARAMS["service_fits_sec"]
@@ -366,12 +424,21 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
     bike_disc = PARAMS["campus_bike_batch_disc"]
 
     # =========================================================================
-    # SWIMLANE 1 (Y = 1050): Visitor Batch Arrivals, Initial 266 Backlog & Pre-Screening
+    # 2-COLUMN MODULAR FLOWCHART LAYOUT (DMS-12 Station/Route Textbook Style!)
+    # Left Column (LX = 420):  1A Backlog | 1B Arrivals & PreScreen | 2A Sidewalk & Guard | 2B Shed 3-Gate & Rework
+    # Right Column (RX = 8200): 3 Left Wide | 4 Campus & Tidal Gate | 5 KPI & 3 Exit Routes | 6 Controller & Photo
     # =========================================================================
-    L1 = 1050
+    def gxy(bx, by, col, row=0.0):
+        return int(round(bx + col * 900)), int(round(by + row * 600))
+
+    LX, RX = 420, 8200
     init_total = int(round(PARAMS["initial_backlog_people"] * demand_scale))
 
-    cr_init = m.Modules.Create("BasicProcess", "Create", *xy(0, L1, 0))
+    # -------------------------------------------------------------------------
+    # CARD L1 (Y = 200 .. 2250): 1A · Initial 266 Backlog & FIFO Buffer
+    # -------------------------------------------------------------------------
+    Y_L1 = 840
+    cr_init = m.Modules.Create("BasicProcess", "Create", *gxy(LX, Y_L1, 0, 0))
     cr_init.SetData("Name", "Load Initial Backlog")
     cr_init.SetData("Entity Type", "Control Token")
     cr_init.SetData("Interarrival Type", "Constant")
@@ -387,7 +454,7 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
             ("attr", "Attr_PartyRem", str(init_total)),
             ("var", "Var_TidalOpen", "(Ctrl_BorrowMode == 1)"),
         ],
-        xy(1, L1, 0)
+        gxy(LX, Y_L1, 1, 0),
     )
     asg_init_one = create_assign(
         m, "Assign Initial Visitor",
@@ -399,19 +466,20 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
             ("attr", "Attr_Prio", "2"),
             ("attr", "Attr_VisitorType", vtype_disc),
             ("attr", "Attr_PSRoll", "UNIF(0, 1)"),
-            ("pic", "Picture.WG_Normal"),
+            ("other", "Entity.Picture", "Set_Visitor_Pics(Attr_VisitorType)"),
         ],
-        xy(2, L1, 0)
+        gxy(LX, Y_L1, 2, 0),
     )
-    dec_init_front = create_decide_cond(m, "Fill Front 45 Queue", f"Attr_PartyRem >= {max(0, init_total - 45)}", xy(3, L1, 0))
-    cl_init = create_clone(m, "Spawn Front Visitor", "Enter_South_Snake", xy(4, L1, -0.42))
+    dec_init_front = create_decide_cond(m, "Fill Front 45 Queue", f"Attr_PartyRem >= {max(0, init_total - 45)}", gxy(LX, Y_L1, 3, 0))
+    cl_init = create_clone(m, "Spawn Front Visitor", "Enter_South_Snake", gxy(LX, Y_L1, 4, -0.32))
 
+    # 源头预筛规则 (严格一致: 仅拦截未预约 Type 5 与误排师生 Type 6; 推车/行李全员正常排队!)
     dec_init_ps = create_decide_cond(
         m, "PreScreen Backlog",
         "(Ctrl_PreScreen == 1) && (((Attr_VisitorType == 5) && (Attr_PSRoll < 0.85)) || ((Attr_VisitorType == 6) && (Attr_PSRoll < 0.90)))",
-        xy(4, L1, 0.55)
+        gxy(LX, Y_L1, 4, 0.72),
     )
-    asg_init_ps_rej = create_assign(m, "Count Backlog Diverted", [("var", "Var_Vis_Rejected", "Var_Vis_Rejected + 1")], xy(5, L1, 0.25))
+    asg_init_ps_rej = create_assign(m, "Count Backlog Diverted", [("var", "Var_Vis_Rejected", "Var_Vis_Rejected + 1")], gxy(LX, Y_L1, 5, 0.35))
     asg_init_push = create_assign(
         m, "Push to Upstream FIFO",
         [
@@ -420,10 +488,10 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
             ("arr1d", "Arr_VType", "Var_Tail", "Attr_VisitorType"),
             ("var", "Var_Upstream_Q", "Var_Upstream_Q + 1"),
         ],
-        xy(5, L1, 0.92)
+        gxy(LX, Y_L1, 5, 1.12),
     )
-    dec_init_more = create_decide_cond(m, "More Initial Visitors", "Attr_PartyRem > 0", xy(6, L1, 0))
-    disp_helpers = create_dispose(m, "Helper Tokens Done", xy(7, L1, 0.8))
+    dec_init_more = create_decide_cond(m, "More Initial Visitors", "Attr_PartyRem > 0", gxy(LX, Y_L1, 6, 0.15))
+    disp_helpers = create_dispose(m, "Helper Tokens Done", gxy(LX, Y_L1, 7, 0.75))
 
     connect(m, cr_init, asg_init_set)
     connect(m, asg_init_set, asg_init_one)
@@ -438,56 +506,43 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
     connect(m, dec_init_more, asg_init_one, "Next Label Yes", "Label")
     connect(m, dec_init_more, disp_helpers, "Next Label No", "Label")
 
-    # 非平稳结伴新到达
-    cr_vis = m.Modules.Create("BasicProcess", "Create", *xy(0, L1, 2.05))
+    # -------------------------------------------------------------------------
+    # CARD L2 (Y = 2480 .. 4620): 1B · Non-Stationary Arrivals & Source Pre-Screen (Type 5/6 Only)
+    # -------------------------------------------------------------------------
+    Y_L2 = 3150
+    cr_vis = m.Modules.Create("BasicProcess", "Create", *gxy(LX, Y_L2, 0, 0.55))
     cr_vis.SetData("Name", "Visitor Batch Arrivals")
     cr_vis.SetData("Entity Type", "Visitor")
     cr_vis.SetData("Interarrival Type", "Schedule")
     cr_vis.SetData("Schedule", "Sched_Visitor_Arrival")
-    cr_vis.SetData("Batch Size", "1")
+    cr_vis.SetData("Batch Size", batch_disc)
 
-    asg_party_sz = create_assign(m, "Draw Party Batch Size", [("attr", "Attr_PartyRem", batch_disc)], xy(1, L1, 2.05))
     asg_party_one = create_assign(
         m, "Assign Visitor Attributes",
         [
-            ("attr", "Attr_PartyRem", "Attr_PartyRem - 1"),
             ("attr", "Attr_ArriveTime", "TNOW"),
             ("attr", "Attr_EntityKind", "1"),
             ("attr", "Attr_IsRework", "0"),
             ("attr", "Attr_Prio", "2"),
             ("attr", "Attr_VisitorType", vtype_disc),
             ("attr", "Attr_PSRoll", "UNIF(0, 1)"),
-            ("pic", "Picture.WG_Normal"),
+            ("other", "Entity.Picture", "Set_Visitor_Pics(Attr_VisitorType)"),
         ],
-        xy(2, L1, 2.05)
+        gxy(LX, Y_L2, 1.15, 0.55),
     )
-    cl_party = create_clone(m, "Spawn Arriving Visitor", "Process_New_Visitor", xy(3, L1, 2.05))
-    dec_party_more = create_decide_cond(m, "More in Party Batch", "Attr_PartyRem > 0", xy(4, L1, 2.05))
 
-    connect(m, cr_vis, asg_party_sz)
-    connect(m, asg_party_sz, asg_party_one)
-    connect(m, asg_party_one, cl_party)
-    connect(m, cl_party, dec_party_more, "Next Label Orig", "Label")
-    connect(m, dec_party_more, asg_party_one, "Next Label Yes", "Label")
-    connect(m, dec_party_more, disp_helpers, "Next Label No", "Label")
-
-    # 源头预筛 + 过长放弃检查 + 队列分流入口 (Cols 8..14)
-    lbl_new_person = create_label(m, "Process_New_Visitor", xy(8, L1, 1.0))
+    # 决策 2A: 推车/行李箱全员正常排队! 源头预筛严格仅拦截未预约 (5) 与误排师生 (6)
     dec_prescreen = create_decide_cond(
         m, "Source PreScreen Check",
-        "(Ctrl_PreScreen == 1) && (((Attr_VisitorType == 2) && (Attr_PSRoll < 0.90)) || ((Attr_VisitorType == 5) && (Attr_PSRoll < 0.85)) || ((Attr_VisitorType == 6) && (Attr_PSRoll < 0.90)))",
-        xy(9, L1, 1.0)
+        "(Ctrl_PreScreen == 1) && (((Attr_VisitorType == 5) && (Attr_PSRoll < 0.85)) || ((Attr_VisitorType == 6) && (Attr_PSRoll < 0.90)))",
+        gxy(LX, Y_L2, 2.35, 0.55),
     )
-    dec_ps_stroller = create_decide_cond(m, "Is Stroller or Luggage", "Attr_VisitorType == 2", xy(10, L1, 0.0))
-    dly_ps_stroller = create_delay(m, "Guide Stroller to Wide Gate", "TRIA(8, 12, 16)", "Seconds", xy(11, L1, -0.45))
-
     dec_renege = create_decide_cond(
         m, "Check Queue Balking",
         "((Var_Upstream_Q + NQ(South Snake Queue.Queue)) > 100) && (UNIF(0, 1) < (0.006 + 0.035 * ((Var_Upstream_Q + NQ(South Snake Queue.Queue)) > 300)))",
-        xy(10, L1, 1.85)
+        gxy(LX, Y_L2, 3.65, 0.55),
     )
-
-    dec_direct_front = create_decide_cond(m, "Direct to Front Queue", "(Var_Upstream_Q == 0) && (NQ(South Snake Queue.Queue) < 45)", xy(11, L1, 2.35))
+    dec_direct_front = create_decide_cond(m, "Direct to Front Queue", "(Var_Upstream_Q == 0) && (NQ(South Snake Queue.Queue) < 45)", gxy(LX, Y_L2, 4.95, 0.55))
     asg_push_ring = create_assign(
         m, "Enqueue to Upstream FIFO",
         [
@@ -496,23 +551,22 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
             ("arr1d", "Arr_VType", "Var_Tail", "Attr_VisitorType"),
             ("var", "Var_Upstream_Q", "Var_Upstream_Q + 1"),
         ],
-        xy(12, L1, 2.75)
+        gxy(LX, Y_L2, 6.25, 0.55),
     )
 
-    connect(m, lbl_new_person, dec_prescreen)
-    connect(m, dec_prescreen, dec_ps_stroller, "Next Label Yes", "Label")
-    connect(m, dec_ps_stroller, dly_ps_stroller, "Next Label Yes", "Label")
+    connect(m, cr_vis, asg_party_one)
+    connect(m, asg_party_one, dec_prescreen)
     connect(m, dec_prescreen, dec_renege, "Next Label No", "Label")
     connect(m, dec_renege, disp_helpers, "Next Label Yes", "Label")
     connect(m, dec_renege, dec_direct_front, "Next Label No", "Label")
     connect(m, dec_direct_front, asg_push_ring, "Next Label No", "Label")
     connect(m, asg_push_ring, disp_helpers)
 
-    # =========================================================================
-    # SWIMLANE 2 (Y = 4350): South Snake Queue -> Shed Split -> Behavioral Mid/Right Gates & Rework
-    # =========================================================================
-    L2 = 4350
-    lbl_pop_ring = create_label(m, "Pop_Upstream_FIFO", xy(0, L2, -0.5))
+    # -------------------------------------------------------------------------
+    # CARD L3 (Y = 4860 .. 7340): 2A · South Sidewalk Queue, Shed Throat & Guard Reject
+    # -------------------------------------------------------------------------
+    Y_L3 = 5420
+    lbl_pop_ring = create_label(m, "Pop_Upstream_FIFO", gxy(LX, Y_L3, 0, 0))
     asg_pop_ring = create_assign(
         m, "Restore Visitor From FIFO",
         [
@@ -521,121 +575,206 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
             ("attr", "Attr_EntityKind", "1"),
             ("attr", "Attr_IsRework", "0"),
             ("attr", "Attr_Prio", "2"),
-            ("pic", "Picture.WG_Normal"),
+            ("other", "Entity.Picture", "Set_Visitor_Pics(Attr_VisitorType)"),
             ("var", "Var_Head", "Var_Head + 1"),
             ("var", "Var_Upstream_Q", "Var_Upstream_Q - 1"),
         ],
-        xy(1, L2, -0.5)
+        gxy(LX, Y_L3, 1, 0),
     )
-    lbl_enter_front = create_label(m, "Enter_South_Snake", xy(1, L2, 0.5))
-    dec_pic_stroller = create_decide_cond(m, "Check Stroller Icon", "Attr_VisitorType == 2", xy(2, L2, 0))
-    asg_pic_green = create_assign(m, "Set Green Stroller Icon", [("pic", "Picture.WG_Stroller")], xy(3, L2, -0.65))
-    dec_pic_rej = create_decide_cond(m, "Check Unbooked Icon", "(Attr_VisitorType == 5) || (Attr_VisitorType == 6)", xy(3, L2, 0.5))
-    asg_pic_red = create_assign(m, "Set Red Reject Icon", [("pic", "Picture.WG_Reject")], xy(4, L2, 0.35))
+    lbl_enter_front = create_label(m, "Enter_South_Snake", gxy(LX, Y_L3, 1, 0.9))
 
-    hold_snake = m.Modules.Create("AdvancedProcess", "Hold", *xy(5, L2, 0))
+    hold_snake = m.Modules.Create("AdvancedProcess", "Hold", *gxy(LX, Y_L3, 2, 0.4))
     hold_snake.SetData("Name", "South Snake Queue")
     hold_snake.SetData("Type", "Scan for Condition")
     hold_snake.SetData("QSG", "Queue")
     hold_snake.SetData("QName", "South Snake Queue.Queue")
     hold_snake.SetData("Condition", "(NR(Res_Shed_Entry) == 0) && ((NQ(Mid ID Turnstile.Queue) < 2) || (NQ(Right ID Turnstile.Queue) < 2) || ((Var_TidalOpen == 1) && (NQ(Tidal Shared Turnstile.Queue) < 3)))")
 
-    dec_need_pop = create_decide_cond(m, "Refill Front Queue Check", "(Var_Upstream_Q > 0) && (NQ(South Snake Queue.Queue) < 45)", xy(6, L2, 0))
-    cl_pop = create_clone(m, "Trigger Upstream Pop", "Pop_Upstream_FIFO", xy(7, L2, -0.55))
+    dec_need_pop = create_decide_cond(m, "Refill Front Queue Check", "(Var_Upstream_Q > 0) && (NQ(South Snake Queue.Queue) < 45)", gxy(LX, Y_L3, 3, 0.4))
+    cl_pop = create_clone(m, "Trigger Upstream Pop", "Pop_Upstream_FIFO", gxy(LX, Y_L3, 4, -0.1))
 
     proc_shed_mouth = create_process_sdr(
         m, "Shed Entrance Throat", "Res_Shed_Entry",
         "(Var_TidalOpen == 0) * TRIA(2.0, 2.6, 3.3) + (Var_TidalOpen == 1) * TRIA(1.2, 1.6, 2.1)",
-        "Seconds", xy(8, L2, 0)
+        "Seconds", gxy(LX, Y_L3, 5, 0.4),
     )
+    st_shed_split = create_station(m, "Blue Shed Split Station", "Sta_Shed_Split", gxy(LX, Y_L3, 6, 0.4))
+    dec_is_reject = create_decide_cond(m, "Is Unbooked or Campus", "(Attr_VisitorType == 5) || (Attr_VisitorType == 6)", gxy(LX, Y_L3, 7, 0.4))
 
-    dec_is_child = create_decide_cond(m, "Is Free Entry Child", "Attr_VisitorType == 4", xy(9, L2, 0))
+    # 保安劝退与误排师生北行 (DMS-12 Station/Route: 替换纯 Delay, 斩断跨列长连线!)
+    proc_reject = create_process_sdr(m, "Shed Guard Inquiry", "Res_Guard_Check", expr_reject, "Seconds", gxy(LX, Y_L3, 6, 1.8))
+    asg_rej_cnt = create_assign(m, "Count Shed Rejection", [("var", "Var_Vis_Rejected", "Var_Vis_Rejected + 1")], gxy(LX, Y_L3, 4.6, 1.8))
+    dec_rej_campus = create_decide_cond(m, "Should Use Campus Gate", "Attr_VisitorType == 6", gxy(LX, Y_L3, 3.2, 1.8))
+    rt_redir_camp = create_route(m, "Route North to Campus", "Sta_Campus_Entry", "TRIA(20, 30, 40)", "Seconds", gxy(LX, Y_L3, 1.6, 1.8))
 
-    dec_is_reject = create_decide_cond(m, "Is Unbooked or Campus", "(Attr_VisitorType == 5) || (Attr_VisitorType == 6)", xy(10, L2, 0.25))
-    proc_reject = create_process_sdr(m, "Shed Guard Inquiry", "Res_Guard_Check", expr_reject, "Seconds", xy(11, L2, 0.0))
-    asg_rej_cnt = create_assign(m, "Count Shed Rejection", [("var", "Var_Vis_Rejected", "Var_Vis_Rejected + 1")], xy(12, L2, 0.0))
-    dec_rej_campus = create_decide_cond(m, "Should Use Campus Gate", "Attr_VisitorType == 6", xy(13, L2, 0.0))
-
-    dec_is_left = create_decide_cond(m, "Needs Left Wide Gate", "(Attr_VisitorType == 2) || (Attr_VisitorType == 3)", xy(11, L2, 1.25))
-    dec_stroller_tidal = create_decide_cond(
-        m, "Divert Stroller to Tidal",
-        "(Attr_VisitorType == 2) && (Var_TidalOpen == 1) && (NQ(Left Wide Gate.Queue) >= 2) && (NQ(Tidal Shared Turnstile.Queue) < 3)",
-        xy(12, L2, 0.95)
-    )
-
-    # 普通刷证 -> 潮汐分流 -> 行为中忙右空选道 -> 中/右闸机 -> 刷脸失败横向转左返工
-    dec_try_tidal = create_decide_cond(
-        m, "Divert Overflow to Tidal",
-        "(Var_TidalOpen == 1) && (NR(Res_Gate_Mid) == 1) && (NQ(Tidal Shared Turnstile.Queue) < 3)",
-        xy(12, L2, 2.05)
-    )
-    asg_scan_roll = create_assign(m, "Draw Face ID Scan Roll", [("attr", "Attr_ScanFail", fail_disc)], xy(13, L2, 2.55))
-    dec_mid_right = create_decide_cond(
-        m, "Choose Mid vs Right Gate",
-        "(NR(Res_Gate_Mid) == 0) || (NQ(Mid ID Turnstile.Queue) == 0) || ((NQ(Mid ID Turnstile.Queue) <= 2) && (UNIF(0, 1) < Ctrl_MidPrefBias)) || (NQ(Mid ID Turnstile.Queue) <= NQ(Right ID Turnstile.Queue))",
-        xy(14, L2, 2.55)
-    )
-    proc_mid = create_process_sdr(
-        m, "Mid ID Turnstile", "Res_Gate_Mid",
-        f"(Attr_ScanFail == 0) * ({expr_mid_ok}) + (Attr_ScanFail == 1) * ({expr_fail_scan})",
-        "Seconds", xy(15, L2, 2.05)
-    )
-    dly_step_r = create_delay(m, "Step Sideways to Right", "1.2", "Seconds", xy(15, L2, 3.0))
-    proc_right = create_process_sdr(
-        m, "Right ID Turnstile", "Res_Gate_Right",
-        f"(Attr_ScanFail == 0) * ({expr_right_ok}) + (Attr_ScanFail == 1) * ({expr_fail_scan})",
-        "Seconds", xy(16, L2, 3.0)
-    )
-    dec_scan_fail = create_decide_cond(m, "Face or ID Scan Failed", "Attr_ScanFail == 1", xy(17, L2, 2.5))
-    dly_rework_left = create_delay(m, "Walk Sideways to Left Gate", "2.5", "Seconds", xy(18, L2, 2.0))
-
-    connect(m, dec_direct_front, dec_pic_stroller, "Next Label Yes", "Label")
-    connect(m, dec_ps_stroller, asg_rej_cnt, "Next Label No", "Label")
+    connect(m, dec_prescreen, asg_rej_cnt, "Next Label Yes", "Label")
+    connect(m, dec_direct_front, hold_snake, "Next Label Yes", "QLabel")
     connect(m, lbl_pop_ring, asg_pop_ring)
-    connect(m, asg_pop_ring, dec_pic_stroller)
-    connect(m, lbl_enter_front, dec_pic_stroller)
-    connect(m, dec_pic_stroller, asg_pic_green, "Next Label Yes", "Label")
-    connect(m, asg_pic_green, hold_snake, "Next Label", "QLabel")
-    connect(m, dec_pic_stroller, dec_pic_rej, "Next Label No", "Label")
-    connect(m, dec_pic_rej, asg_pic_red, "Next Label Yes", "Label")
-    connect(m, asg_pic_red, hold_snake, "Next Label", "QLabel")
-    connect(m, dec_pic_rej, hold_snake, "Next Label No", "QLabel")
+    connect(m, asg_pop_ring, hold_snake, "Next Label", "QLabel")
+    connect(m, lbl_enter_front, hold_snake, "Next Label", "QLabel")
     connect(m, hold_snake, dec_need_pop)
     connect(m, dec_need_pop, cl_pop, "Next Label Yes", "Label")
     connect(m, cl_pop, proc_shed_mouth, "Next Label Orig", "Label")
     connect(m, dec_need_pop, proc_shed_mouth, "Next Label No", "Label")
-    connect(m, proc_shed_mouth, dec_is_child)
-    connect(m, dec_is_child, dec_is_reject, "Next Label No", "Label")
+    connect(m, proc_shed_mouth, st_shed_split)
+    connect(m, st_shed_split, dec_is_reject, "Next", "Label")
     connect(m, dec_is_reject, proc_reject, "Next Label Yes", "Label")
     connect(m, proc_reject, asg_rej_cnt)
     connect(m, asg_rej_cnt, dec_rej_campus)
+    connect(m, dec_rej_campus, rt_redir_camp, "Next Label Yes", "Label")
     connect(m, dec_rej_campus, disp_helpers, "Next Label No", "Label")
+
+    # -------------------------------------------------------------------------
+    # CARD L4 (Y = 7580 .. 9950): 2B · Blue Shed 3-Gate Routing, Mid/Right ID & Rework
+    # -------------------------------------------------------------------------
+    Y_L4 = 8250
+    dec_is_left = create_decide_cond(m, "Needs Left Wide Gate", "(Attr_VisitorType == 2) || (Attr_VisitorType == 3)", gxy(LX, Y_L4, 0, 0.2))
+    dec_stroller_tidal = create_decide_cond(
+        m, "Divert Stroller to Tidal",
+        "(Attr_VisitorType == 2) && (Var_TidalOpen == 1) && (NQ(Left Wide Gate.Queue) >= 2) && (NQ(Tidal Shared Turnstile.Queue) < 3)",
+        gxy(LX, Y_L4, 1, -0.35),
+    )
+    # 共享单台 Route 送往左宽道 (直入0.5s / 刷脸失败返工横移2.5s, 省1个Route模块!)
+    rt_to_left = create_route(
+        m, "Route to Left Wide", "Sta_Left_Wide",
+        "(Attr_ScanFail == 1) * 2.5 + (Attr_ScanFail == 0) * 0.5",
+        "Seconds", gxy(LX, Y_L4, 6.5, 0.35),
+    )
+
+    dec_try_tidal = create_decide_cond(
+        m, "Divert Overflow to Tidal",
+        "(Var_TidalOpen == 1) && (NR(Res_Gate_Mid) == 1) && (NQ(Tidal Shared Turnstile.Queue) < 3)",
+        gxy(LX, Y_L4, 1, 0.95),
+    )
+    # 共享单台 Route 送往南门洞潮汐道 (DMS-12 P15 思想 + 真实步行时间!)
+    rt_to_tidal = create_route(m, "Route North to Tidal", "Sta_Tidal_Gate", "TRIA(10, 15, 22)", "Seconds", gxy(LX, Y_L4, 3.2, 0.15))
+
+    asg_scan_roll = create_assign(m, "Draw Face ID Scan Roll", [("attr", "Attr_ScanFail", fail_disc)], gxy(LX, Y_L4, 2, 1.35))
+    dec_mid_right = create_decide_cond(
+        m, "Choose Mid vs Right Gate",
+        "(NR(Res_Gate_Mid) == 0) || (NQ(Mid ID Turnstile.Queue) == 0) || ((NQ(Mid ID Turnstile.Queue) <= 2) && (UNIF(0, 1) < Ctrl_MidPrefBias)) || (NQ(Mid ID Turnstile.Queue) <= NQ(Right ID Turnstile.Queue))",
+        gxy(LX, Y_L4, 3, 1.35),
+    )
+    proc_mid = create_process_sdr(
+        m, "Mid ID Turnstile", "Res_Gate_Mid",
+        f"(Attr_ScanFail == 0) * ({expr_mid_ok}) + (Attr_ScanFail == 1) * ({expr_fail_scan})",
+        "Seconds", gxy(LX, Y_L4, 4.2, 0.85),
+    )
+    proc_right = create_process_sdr(
+        m, "Right ID Turnstile", "Res_Gate_Right",
+        f"(Attr_ScanFail == 0) * ({expr_right_ok}) + (Attr_ScanFail == 1) * ({expr_fail_scan})",
+        "Seconds", gxy(LX, Y_L4, 4.2, 1.85),
+    )
+    dec_scan_fail = create_decide_cond(m, "Face or ID Scan Failed", "Attr_ScanFail == 1", gxy(LX, Y_L4, 5.4, 1.35))
+
     connect(m, dec_is_reject, dec_is_left, "Next Label No", "Label")
     connect(m, dec_is_left, dec_stroller_tidal, "Next Label Yes", "Label")
+    connect(m, dec_stroller_tidal, rt_to_tidal, "Next Label Yes", "Label")
+    connect(m, dec_stroller_tidal, rt_to_left, "Next Label No", "Label")
     connect(m, dec_is_left, dec_try_tidal, "Next Label No", "Label")
+    connect(m, dec_try_tidal, rt_to_tidal, "Next Label Yes", "Label")
     connect(m, dec_try_tidal, asg_scan_roll, "Next Label No", "Label")
     connect(m, asg_scan_roll, dec_mid_right)
     connect(m, dec_mid_right, proc_mid, "Next Label Yes", "Label")
     connect(m, proc_mid, dec_scan_fail)
-    connect(m, dec_mid_right, dly_step_r, "Next Label No", "Label")
-    connect(m, dly_step_r, proc_right)
+    connect(m, dec_mid_right, proc_right, "Next Label No", "Label")
     connect(m, proc_right, dec_scan_fail)
-    connect(m, dec_scan_fail, dly_rework_left, "Next Label Yes", "Label")
+    connect(m, dec_scan_fail, rt_to_left, "Next Label Yes", "Label")
 
-    # =========================================================================
-    # SWIMLANE 3 (Y = 7950): Left Wide Gate (Stroller & Manual) + Visitor KPI Stats & 3 Exit Routes
-    # =========================================================================
-    L3 = 7950
+    # -------------------------------------------------------------------------
+    # CARD R1 (Y = 200 .. 1620): 3 · Left Wide Gate (Stroller / Luggage / Manual / Rework)
+    # -------------------------------------------------------------------------
+    Y_R1 = 920
+    st_left_wide = create_station(m, "Left Wide Arrival Station", "Sta_Left_Wide", gxy(RX, Y_R1, 0.5, 0))
     proc_left = create_process_sdr(
         m, "Left Wide Gate", "Res_Gate_Left",
         f"((Attr_VisitorType == 2) && (Attr_ScanFail == 0)) * ({expr_left_card}) + ((Attr_VisitorType <> 2) || (Attr_ScanFail == 1)) * ({expr_left_man})",
-        "Seconds", xy(2, L3, 0)
+        "Seconds", gxy(RX, Y_R1, 2.2, 0),
+    )
+    connect(m, st_left_wide, proc_left, "Next", "Label")
+
+    # -------------------------------------------------------------------------
+    # CARD R2 (Y = 1860 .. 4620): 4 · South Arch Campus Walk/Bike & Priority Tidal Gate
+    # -------------------------------------------------------------------------
+    Y_R2 = 2420
+    cr_cwalk = m.Modules.Create("BasicProcess", "Create", *gxy(RX, Y_R2, 0, 0))
+    cr_cwalk.SetData("Name", "Campus Walk Arrivals")
+    cr_cwalk.SetData("Entity Type", "Campus User")
+    cr_cwalk.SetData("Interarrival Type", "Random (Expo)")
+    cr_cwalk.SetData("Value", str(walk_mean_min))
+    cr_cwalk.SetData("Units", "Minutes")
+    cr_cwalk.SetData("Batch Size", walk_disc)
+
+    asg_cwalk = create_assign(
+        m, "Assign Walking Campus",
+        [("attr", "Attr_ArriveTime", "TNOW"), ("attr", "Attr_EntityKind", "2"), ("attr", "Attr_IsRework", "0"), ("attr", "Attr_Prio", "1"), ("pic", "Picture.WG_Walk")],
+        gxy(RX, Y_R2, 1.2, 0),
     )
 
-    connect(m, dly_ps_stroller, proc_left)
-    connect(m, dec_stroller_tidal, proc_left, "Next Label No", "Label")
-    connect(m, dly_rework_left, proc_left)
+    cr_cbike = m.Modules.Create("BasicProcess", "Create", *gxy(RX, Y_R2, 0, 0.95))
+    cr_cbike.SetData("Name", "Campus Bike Arrivals")
+    cr_cbike.SetData("Entity Type", "Campus User")
+    cr_cbike.SetData("Interarrival Type", "Random (Expo)")
+    cr_cbike.SetData("Value", str(bike_mean_min))
+    cr_cbike.SetData("Units", "Minutes")
+    cr_cbike.SetData("Batch Size", bike_disc)
 
+    asg_cbike = create_assign(
+        m, "Assign Cycling Campus",
+        [("attr", "Attr_ArriveTime", "TNOW"), ("attr", "Attr_EntityKind", "2"), ("attr", "Attr_IsRework", "1"), ("attr", "Attr_Prio", "1"), ("pic", "Picture.WG_Bike")],
+        gxy(RX, Y_R2, 1.2, 0.95),
+    )
+
+    st_campus_entry = create_station(m, "Campus Redirect Station", "Sta_Campus_Entry", gxy(RX, Y_R2, 0, 1.9))
+
+    dec_camp_gate = create_decide_cond(
+        m, "Choose Campus Turnstile",
+        "(NR(Res_Campus_Fixed) == 0) || (NQ(Campus Fixed Turnstile.Queue) <= NQ(Tidal Shared Turnstile.Queue)) || ((Var_TidalOpen == 1) && (NQ(Campus Fixed Turnstile.Queue) <= 1))",
+        gxy(RX, Y_R2, 2.5, 0.5),
+    )
+    proc_camp_fixed = create_process_sdr(m, "Campus Fixed Turnstile", "Res_Campus_Fixed", expr_campus, "Seconds", gxy(RX, Y_R2, 3.8, 0.0))
+
+    st_tidal_gate = create_station(m, "Tidal Visitor Station", "Sta_Tidal_Gate", gxy(RX, Y_R2, 0, 2.85))
+    asg_vis_tidal = create_assign(
+        m, "Tag Tidal Visitor Prio 2",
+        [("attr", "Attr_Prio", "2"), ("attr", "Attr_EntityKind", "1"), ("attr", "Attr_ScanFail", "3"), ("var", "Var_Vis_UsedTidal", "Var_Vis_UsedTidal + 1")],
+        gxy(RX, Y_R2, 1.5, 2.85),
+    )
+    proc_camp_tidal = create_process_sdr(
+        m, "Tidal Shared Turnstile", "Res_Campus_Tidal",
+        f"(Attr_EntityKind == 2) * ({expr_campus}) + (Attr_EntityKind == 1) * ((Attr_VisitorType == 2) * ({expr_left_card}) + (Attr_VisitorType <> 2) * ({expr_right_ok}))",
+        "Seconds", gxy(RX, Y_R2, 3.8, 1.8),
+    )
+    dec_tidal_exit = create_decide_cond(m, "Separate Campus vs Visitor", "Attr_EntityKind == 2", gxy(RX, Y_R2, 5.0, 1.8))
+
+    asg_camp_done = create_assign(m, "Update Campus Throughput", [("var", "Var_Campus_Passed", "Var_Campus_Passed + 1")], gxy(RX, Y_R2, 5.0, 0.0))
+    rec_camp_stats = create_record_expr(
+        m, "Record Campus Wait Stats",
+        [
+            ("(TNOW - Attr_ArriveTime) * 60.0", "Tally_Campus_WaitSec"),
+            ("((TNOW - Attr_ArriveTime) * 60.0) > 30.0", "Tally_Campus_Over30s"),
+        ],
+        gxy(RX, Y_R2, 6.4, 0.0),
+    )
+
+    connect(m, cr_cwalk, asg_cwalk)
+    connect(m, asg_cwalk, dec_camp_gate)
+    connect(m, cr_cbike, asg_cbike)
+    connect(m, asg_cbike, dec_camp_gate)
+    connect(m, st_campus_entry, asg_cwalk, "Next", "Label")
+    connect(m, dec_camp_gate, proc_camp_fixed, "Next Label Yes", "Label")
+    connect(m, proc_camp_fixed, asg_camp_done)
+    connect(m, dec_camp_gate, proc_camp_tidal, "Next Label No", "Label")
+    connect(m, st_tidal_gate, asg_vis_tidal, "Next", "Label")
+    connect(m, asg_vis_tidal, proc_camp_tidal)
+    connect(m, proc_camp_tidal, dec_tidal_exit)
+    connect(m, dec_tidal_exit, asg_camp_done, "Next Label Yes", "Label")
+    connect(m, asg_camp_done, rec_camp_stats)
+
+    # -------------------------------------------------------------------------
+    # CARD R3 (Y = 4860 .. 7340): 5 · Visitor KPI Recording & 3 Post-Gate Exit Routes
+    # -------------------------------------------------------------------------
+    Y_R3 = 5620
     asg_vis_ok = create_assign(
         m, "Update Visitor Counters",
         [
@@ -643,44 +782,42 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
             ("var", "Var_Vis_StrollerPass", "Var_Vis_StrollerPass + (Attr_VisitorType == 2)"),
             ("var", "Var_Last_Vis_Wait", "TNOW - Attr_ArriveTime"),
         ],
-        xy(5, L3, 0)
+        gxy(RX, Y_R3, 0.5, 0.5),
     )
-    connect(m, dec_is_child, asg_vis_ok, "Next Label Yes", "Label")
-    connect(m, dec_scan_fail, asg_vis_ok, "Next Label No", "Label")
-    connect(m, proc_left, asg_vis_ok)
-    rec_vis_all = create_record_expr(m, "Record Total Visitor Wait", [("TNOW - Attr_ArriveTime", "Tally_Vis_TotalWait")], xy(8, L3, 0))
-    dec_stroller_stat = create_decide_cond(m, "Is Stroller Visitor", "Attr_VisitorType == 2", xy(9, L3, 0))
-    rec_stroller = create_record_expr(m, "Record Stroller Wait", [("TNOW - Attr_ArriveTime", "Tally_Stroller_Wait")], xy(10, L3, -0.6))
+    rec_vis_all = create_record_expr(m, "Record Total Visitor Wait", [("TNOW - Attr_ArriveTime", "Tally_Vis_TotalWait")], gxy(RX, Y_R3, 1.7, 0.5))
+    dec_stroller_stat = create_decide_cond(m, "Is Stroller Visitor", "Attr_VisitorType == 2", gxy(RX, Y_R3, 2.9, 0.5))
+    rec_stroller = create_record_expr(m, "Record Stroller Wait", [("TNOW - Attr_ArriveTime", "Tally_Stroller_Wait")], gxy(RX, Y_R3, 3.9, -0.25))
 
     # 统计记完后分3条真实出闸动画路径 (不影响任何等待/队长/利用率KPI!):
-    # 1) 潮汐游客/师生 -> 清华路 (骑车2.0s明显快于步行4.5s)
-    # 2) 左宽道(推车/人工/返工)/免票童 -> 翡翠绿直行无障碍道 (4.5s)
-    # 3) 中/右刷证游客 -> 交错铁马 10 顶点 S 形多折线弯道 (8.0s)
-    dec_exit_tidal = create_decide_cond(m, "Exit via Tsinghua Rd", "Attr_ScanFail == 3", xy(11, L3, 0))
+    dec_exit_tidal = create_decide_cond(m, "Exit via Tsinghua Rd", "Attr_ScanFail == 3", gxy(RX, Y_R3, 4.0, 0.65))
     dec_exit_left = create_decide_cond(
         m, "Exit via Straight Lane",
-        "(Attr_VisitorType == 2) || (Attr_VisitorType == 3) || (Attr_VisitorType == 4) || (Attr_ScanFail == 1)",
-        xy(12, L3, 0.55)
+        "(Attr_VisitorType == 2) || (Attr_VisitorType == 3) || (Attr_ScanFail == 1)",
+        gxy(RX, Y_R3, 4.0, 1.65),
     )
 
-    st_gate_exit = create_station(m, "Exit Tsinghua Rd", "Sta_Gate_Exit", xy(13, L3, -0.55))
+    st_gate_exit = create_station(m, "Exit Tsinghua Rd", "Sta_Gate_Exit", gxy(RX, Y_R3, 5.2, -0.15))
     rt_into_campus = create_route(
         m, "Walk or Bike Tsinghua Rd", "Sta_Inside_Campus",
         "(Attr_EntityKind == 2) * ((Attr_IsRework == 1) * 2.0 + (Attr_IsRework == 0) * 4.5) + (Attr_EntityKind == 1) * 4.0",
-        "Seconds", xy(14, L3, -0.55)
+        "Seconds", gxy(RX, Y_R3, 6.3, -0.15),
     )
-    st_in_campus = create_station(m, "Reached Tsinghua Rd Top", "Sta_Inside_Campus", xy(15, L3, -0.55))
+    st_in_campus = create_station(m, "Reached Tsinghua Rd Top", "Sta_Inside_Campus", gxy(RX, Y_R3, 7.4, -0.15))
 
-    st_left_exit = create_station(m, "Exit Straight Lane", "Sta_Left_Exit", xy(13, L3, 0.25))
-    rt_left_straight = create_route(m, "Glide Straight Walkway", "Sta_Left_Top", "4.5", "Seconds", xy(14, L3, 0.25))
-    st_left_top = create_station(m, "Reached Straight Top", "Sta_Left_Top", xy(15, L3, 0.25))
+    st_left_exit = create_station(m, "Exit Straight Lane", "Sta_Left_Exit", gxy(RX, Y_R3, 5.2, 0.85))
+    rt_left_straight = create_route(m, "Glide Straight Walkway", "Sta_Left_Top", "4.5", "Seconds", gxy(RX, Y_R3, 6.3, 0.85))
+    st_left_top = create_station(m, "Reached Straight Top", "Sta_Left_Top", gxy(RX, Y_R3, 7.4, 0.85))
 
-    st_mr_exit = create_station(m, "Exit Serpentine Lane", "Sta_MR_Exit", xy(13, L3, 1.05))
-    rt_mr_serp = create_route(m, "Weave Serpentine Exit", "Sta_MR_Top", "8.0", "Seconds", xy(14, L3, 1.05))
-    st_mr_top = create_station(m, "Reached Serpentine Top", "Sta_MR_Top", xy(15, L3, 1.05))
+    st_mr_exit = create_station(m, "Exit Serpentine Lane", "Sta_MR_Exit", gxy(RX, Y_R3, 5.2, 1.85))
+    rt_mr_serp = create_route(m, "Weave Serpentine Exit", "Sta_MR_Top", "8.0", "Seconds", gxy(RX, Y_R3, 6.3, 1.85))
+    st_mr_top = create_station(m, "Reached Serpentine Top", "Sta_MR_Top", gxy(RX, Y_R3, 7.4, 1.85))
 
-    disp_vis_ok = create_dispose(m, "Entered Campus Done", xy(17, L3, 0.25))
+    disp_vis_ok = create_dispose(m, "Entered Campus Done", gxy(RX, Y_R3, 8.5, 0.85))
 
+    connect(m, proc_left, asg_vis_ok)
+    connect(m, dec_scan_fail, asg_vis_ok, "Next Label No", "Label")
+    connect(m, dec_tidal_exit, asg_vis_ok, "Next Label No", "Label")
+    connect(m, rec_camp_stats, st_gate_exit)
     connect(m, asg_vis_ok, rec_vis_all)
     connect(m, rec_vis_all, dec_stroller_stat)
     connect(m, dec_stroller_stat, rec_stroller, "Next Label Yes", "Label")
@@ -697,94 +834,11 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
     connect(m, st_left_top, disp_vis_ok, "Next", "Label")
     connect(m, st_mr_top, disp_vis_ok, "Next", "Label")
 
-    # =========================================================================
-    # SWIMLANE 4 (Y = 9550): Main Gate Campus Channels & Non-Preemptive Priority Tidal Gate
-    # =========================================================================
-    L4 = 9550
-    cr_cwalk = m.Modules.Create("BasicProcess", "Create", *xy(0, L4, 0))
-    cr_cwalk.SetData("Name", "Campus Walk Arrivals")
-    cr_cwalk.SetData("Entity Type", "Campus User")
-    cr_cwalk.SetData("Interarrival Type", "Random (Expo)")
-    cr_cwalk.SetData("Value", str(walk_mean_min))
-    cr_cwalk.SetData("Units", "Minutes")
-    cr_cwalk.SetData("Batch Size", walk_disc)
-
-    asg_cwalk = create_assign(
-        m, "Assign Walking Campus",
-        [("attr", "Attr_ArriveTime", "TNOW"), ("attr", "Attr_EntityKind", "2"), ("attr", "Attr_IsRework", "0"), ("attr", "Attr_Prio", "1"), ("pic", "Picture.WG_Walk")],
-        xy(1, L4, 0)
-    )
-
-    cr_cbike = m.Modules.Create("BasicProcess", "Create", *xy(0, L4, 0.85))
-    cr_cbike.SetData("Name", "Campus Bike Arrivals")
-    cr_cbike.SetData("Entity Type", "Campus User")
-    cr_cbike.SetData("Interarrival Type", "Random (Expo)")
-    cr_cbike.SetData("Value", str(bike_mean_min))
-    cr_cbike.SetData("Units", "Minutes")
-    cr_cbike.SetData("Batch Size", bike_disc)
-
-    asg_cbike = create_assign(
-        m, "Assign Cycling Campus",
-        [("attr", "Attr_ArriveTime", "TNOW"), ("attr", "Attr_EntityKind", "2"), ("attr", "Attr_IsRework", "1"), ("attr", "Attr_Prio", "1"), ("pic", "Picture.WG_Bike")],
-        xy(1, L4, 0.85)
-    )
-
-    dly_redir_walk = create_delay(m, "Walk North to Main Gate", "TRIA(20, 30, 40)", "Seconds", xy(1, L4, 1.75))
-
-    dec_camp_gate = create_decide_cond(
-        m, "Choose Campus Turnstile",
-        "(NR(Res_Campus_Fixed) == 0) || (NQ(Campus Fixed Turnstile.Queue) <= NQ(Tidal Shared Turnstile.Queue)) || ((Var_TidalOpen == 1) && (NQ(Campus Fixed Turnstile.Queue) <= 1))",
-        xy(4, L4, 0.45)
-    )
-    proc_camp_fixed = create_process_sdr(m, "Campus Fixed Turnstile", "Res_Campus_Fixed", expr_campus, "Seconds", xy(6, L4, 0.0))
-
-    asg_vis_tidal = create_assign(
-        m, "Tag Tidal Visitor Prio 2",
-        [("attr", "Attr_Prio", "2"), ("attr", "Attr_EntityKind", "1"), ("attr", "Attr_ScanFail", "3"), ("var", "Var_Vis_UsedTidal", "Var_Vis_UsedTidal + 1")],
-        xy(5, L4, 1.65)
-    )
-    dly_vis_tidal = create_delay(m, "Walk North to Tidal Lane", "TRIA(10, 15, 22)", "Seconds", xy(6, L4, 1.65))
-
-    proc_camp_tidal = create_process_sdr(
-        m, "Tidal Shared Turnstile", "Res_Campus_Tidal",
-        f"(Attr_EntityKind == 2) * ({expr_campus}) + (Attr_EntityKind == 1) * ((Attr_VisitorType == 2) * ({expr_left_card}) + (Attr_VisitorType <> 2) * ({expr_right_ok}))",
-        "Seconds", xy(8, L4, 0.95)
-    )
-    dec_tidal_exit = create_decide_cond(m, "Separate Campus vs Visitor", "Attr_EntityKind == 2", xy(9, L4, 0.95))
-
-    asg_camp_done = create_assign(m, "Update Campus Throughput", [("var", "Var_Campus_Passed", "Var_Campus_Passed + 1")], xy(10, L4, 0.15))
-    rec_camp_stats = create_record_expr(
-        m, "Record Campus Wait Stats",
-        [
-            ("(TNOW - Attr_ArriveTime) * 60.0", "Tally_Campus_WaitSec"),
-            ("((TNOW - Attr_ArriveTime) * 60.0) > 30.0", "Tally_Campus_Over30s"),
-        ],
-        xy(11, L4, 0.15)
-    )
-    connect(m, dec_rej_campus, dly_redir_walk, "Next Label Yes", "Label")
-    connect(m, dec_stroller_tidal, asg_vis_tidal, "Next Label Yes", "Label")
-    connect(m, dec_try_tidal, asg_vis_tidal, "Next Label Yes", "Label")
-    connect(m, cr_cwalk, asg_cwalk)
-    connect(m, asg_cwalk, dec_camp_gate)
-    connect(m, cr_cbike, asg_cbike)
-    connect(m, asg_cbike, dec_camp_gate)
-    connect(m, dly_redir_walk, asg_cwalk)
-    connect(m, dec_camp_gate, proc_camp_fixed, "Next Label Yes", "Label")
-    connect(m, proc_camp_fixed, asg_camp_done)
-    connect(m, dec_camp_gate, proc_camp_tidal, "Next Label No", "Label")
-    connect(m, asg_vis_tidal, dly_vis_tidal)
-    connect(m, dly_vis_tidal, proc_camp_tidal)
-    connect(m, proc_camp_tidal, dec_tidal_exit)
-    connect(m, dec_tidal_exit, asg_camp_done, "Next Label Yes", "Label")
-    connect(m, dec_tidal_exit, asg_vis_ok, "Next Label No", "Label")
-    connect(m, asg_camp_done, rec_camp_stats)
-    connect(m, rec_camp_stats, st_gate_exit)
-
-    # =========================================================================
-    # SWIMLANE 5 (Y = 12150): Dynamic Tidal Controller & North Photo Queue
-    # =========================================================================
-    L5 = 12150
-    cr_ctrl = m.Modules.Create("BasicProcess", "Create", *xy(0, L5, 0))
+    # -------------------------------------------------------------------------
+    # CARD R4 (Y = 7580 .. 9950): 6 · Dynamic Tidal Controller & North Photo Queue (Isolated)
+    # -------------------------------------------------------------------------
+    Y_R4 = 8350
+    cr_ctrl = m.Modules.Create("BasicProcess", "Create", *gxy(RX, Y_R4, 0, 0))
     cr_ctrl.SetData("Name", "Tidal Controller Tick")
     cr_ctrl.SetData("Entity Type", "Control Token")
     cr_ctrl.SetData("Interarrival Type", "Constant")
@@ -802,17 +856,11 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
     )
     asg_ctrl_tidal = create_assign(
         m, "Update Tidal Queue Snap",
-        [
-            ("var", "Var_TidalOpen", tidal_expr),
-        ],
-        xy(1, L5, 0)
+        [("var", "Var_TidalOpen", tidal_expr)],
+        gxy(RX, Y_R4, 1.5, 0),
     )
 
-    connect(m, cr_ctrl, asg_ctrl_tidal)
-    connect(m, asg_ctrl_tidal, disp_helpers)
-
-    # 北侧拍照打卡独立动态子系统 (独立实体+独立随机数流9+复用现有Dispose, 对游客/师生KPI零干扰!)
-    cr_photo = m.Modules.Create("BasicProcess", "Create", *xy(8, L5, 0))
+    cr_photo = m.Modules.Create("BasicProcess", "Create", *gxy(RX, Y_R4, 0, 1.35))
     cr_photo.SetData("Name", "North Photo Arrivals")
     cr_photo.SetData("Entity Type", "Photo Visitor")
     cr_photo.SetData("Interarrival Type", "Expression")
@@ -821,7 +869,10 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
     cr_photo.SetData("Batch Size", "1")
     cr_photo.SetData("First Creation", "0.0")
 
-    proc_photo = create_process_sdr(m, "North Photo Queue", "Res_Photo_Spot", expr_photo, "Seconds", xy(10, L5, 0))
+    proc_photo = create_process_sdr(m, "North Photo Queue", "Res_Photo_Spot", expr_photo, "Seconds", gxy(RX, Y_R4, 1.5, 1.35))
+
+    connect(m, cr_ctrl, asg_ctrl_tidal)
+    connect(m, asg_ctrl_tidal, disp_helpers)
     connect(m, cr_photo, proc_photo)
     connect(m, proc_photo, disp_helpers)
 
@@ -830,17 +881,23 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
     # =========================================================================
     if add_animation:
         try:
-            # 6a. 5 条彩色泳道标题横幅 (放在对应逻辑区上方，彻底零碰线 + 高清大字)
-            lane_headers = [
-                (180, rgb(102, 8, 116), "LANE 1 · VISITOR NON-STATIONARY ARRIVALS, 266 INITIAL BACKLOG & SOURCE PRE-SCREENING"),
-                (3450, rgb(29, 78, 216), "LANE 2 · SOUTH SNAKE QUEUE -> SHED SPLIT -> BEHAVIORAL MID / RIGHT GATES & REWORK"),
-                (7050, rgb(15, 118, 110), "LANE 3 · LEFT WIDE GATE (STROLLER / MANUAL / REWORK) & VISITOR KPI RECORDING"),
-                (8650, rgb(109, 40, 217), "LANE 4 · MAIN GATE CAMPUS WALK / BIKE & NON-PREEMPTIVE PRIORITY TIDAL GATE"),
-                (11250, rgb(51, 65, 85), "LANE 5 · DYNAMIC TIDAL HYSTERESIS CONTROLLER, 5-MIN SAMPLER & NORTH PHOTO QUEUE"),
+            # 6a. DMS-12 风格两列 8 张模块化流程图卡片底框与标题横幅 (零长斜线, 一眼看懂!)
+            flow_cards = [
+                # (x1, y1, x2, y2, header_rgb, bg_rgb, title)
+                (120,  220, 7380, 2240, rgb(102, 8, 116), rgb(250, 245, 255), "1A · INITIAL 266 BACKLOG & UPSTREAM FIFO BUFFER (150-ENTITY SAFE)"),
+                (120, 2440, 7380, 4640, rgb(67, 56, 202), rgb(238, 242, 255), "1B · NON-STATIONARY ARRIVALS & SOURCE PRE-SCREEN (UNBOOKED / CAMPUS ONLY)"),
+                (120, 4840, 7380, 7340, rgb(29, 78, 216), rgb(239, 246, 255), "2A · SOUTH SIDEWALK QUEUE, SHED THROAT & GUARD REJECT (DMS-12 SET+ROUTE)"),
+                (120, 7540, 7380, 9960, rgb(3, 105, 161), rgb(240, 249, 255), "2B · BLUE SHED 3-GATE ROUTING, MID/RIGHT ID & REWORK -> ROUTE TO STATIONS"),
+                (7760,  220, 16480, 1620, rgb(21, 128, 61),  rgb(240, 253, 244), "3 · LEFT WIDE GATE (STROLLER / LUGGAGE / MANUAL / REWORK)"),
+                (7760, 1820, 16480, 4640, rgb(109, 40, 217), rgb(245, 243, 255), "4 · SOUTH ARCH CAMPUS WALK / BIKE & NON-PREEMPTIVE PRIORITY TIDAL GATE"),
+                (7760, 4840, 16480, 7340, rgb(15, 118, 110), rgb(240, 253, 250), "5 · VISITOR KPI STATS & 3 POST-GATE EXIT ROUTES (TSINGHUA RD / STRAIGHT / S-BEND)"),
+                (7760, 7540, 16480, 9960, rgb(51, 65, 85),   rgb(248, 250, 252), "6 · DYNAMIC TIDAL HYSTERESIS CONTROLLER (40/15) & NORTH PHOTO QUEUE (ISOLATED)"),
             ]
-            for ly, bg_c, title in lane_headers:
-                draw_box(m, 80, ly, 18000, ly + 190, bg_c, bg_c, lw=1)
-                draw_text(m, 180, ly + 145, title, size=108, bold=True, color=rgb(255, 255, 255))
+            for cx1, cy1, cx2, cy2, hcol, bcol, title in flow_cards:
+                # 透明线框 (brush=0) 避免遮挡底层已生成的流程图模块，仅顶栏填色作标题条!
+                draw_box(m, cx1, cy1, cx2, cy2, None, hcol, lw=3, brush=0)
+                draw_box(m, cx1, cy1, cx2, cy1 + 185, hcol, hcol, lw=1)
+                draw_text(m, cx1 + 110, cy1 + 135, title, size=82, bold=True, color=rgb(255, 255, 255))
 
             # 6b. 顶部清华紫主标题横幅 (带阴影 + 金框场景徽章 + 清晰快捷键提示)
             draw_box(m, 45, -3595, 10845, -3215, rgb(30, 41, 59), rgb(30, 41, 59), lw=1)
@@ -1060,7 +1117,7 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
                 draw_box(m, 4395, -520, 5595, -432, rgb(241, 245, 249), rgb(148, 163, 184), lw=1)
                 draw_text(m, 4445, -462, "Straight Sidewalk Line -> Default Mid ID", size=36, bold=True, color=rgb(51, 65, 85))
 
-                # 3 条真实出闸动态路径 (清华路快骑/慢走 + 左宽道推车直行 + 中右刷证 10 顶点 S 形弯道!):
+                # 6 条真实动态路径 (3 条出闸路径 + 3 条 DMS-12 站间转场步行路径!):
                 st_coords = {
                     "Sta_Gate_Exit":     (2840, -2170),
                     "Sta_Inside_Campus": (2840, -3110),
@@ -1068,13 +1125,18 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
                     "Sta_Left_Top":      (4015, -2945),
                     "Sta_MR_Exit":       (5425, -2175),
                     "Sta_MR_Top":        (5425, -2825),
+                    # DMS-12 站间转场站点 (蓝棚分流口 -> 潮汐道 / 左宽道 / 师生直行入口)
+                    "Sta_Shed_Split":    (4660, -1180),
+                    "Sta_Tidal_Gate":    (3360, -1210),
+                    "Sta_Left_Wide":     (4015, -1210),
+                    "Sta_Campus_Entry":  (2842, -1045),
                 }
                 st_objs = {}
                 for sname, (sx, sy) in st_coords.items():
                     so = m.Stations.Create(sx, sy)
                     so.Identifier = sname
                     st_objs[sname] = so
-                # 1) 清华路主路 (师生步行3.2s / 自行车1.6s / 潮汐游客2.8s)
+                # 1) 清华路主路 (师生步行4.5s / 自行车2.0s / 潮汐游客4.0s)
                 rt_camp = m.Routes.Create(st_objs["Sta_Gate_Exit"], st_objs["Sta_Inside_Campus"], False, False)
                 style_shape(m, rt_camp.shape, line_col=rgb(102, 8, 116), lw=2)
                 # 2) 翡翠绿无障碍直行道 (婴儿车 / 行李箱 / 人工道)
@@ -1091,6 +1153,15 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
                 )
                 rt_serp = m.Routes.Create(st_objs["Sta_MR_Exit"], st_objs["Sta_MR_Top"], False, False, serp_xs, serp_ys)
                 style_shape(m, rt_serp.shape, line_col=rgb(37, 99, 235), lw=2)
+                # 4) 蓝棚 -> 潮汐道步行转场 (橙色)
+                rt_to_td = m.Routes.Create(st_objs["Sta_Shed_Split"], st_objs["Sta_Tidal_Gate"], False, False)
+                style_shape(m, rt_to_td.shape, line_col=rgb(234, 88, 12), lw=2)
+                # 5) 蓝棚 -> 左宽道横移/返工 (翡翠绿)
+                rt_to_lw = m.Routes.Create(st_objs["Sta_Shed_Split"], st_objs["Sta_Left_Wide"], False, False)
+                style_shape(m, rt_to_lw.shape, line_col=rgb(22, 163, 74), lw=2)
+                # 6) 蓝棚劝退误排师生 -> 南门洞师生直行入口 (清华紫)
+                rt_to_cp = m.Routes.Create(st_objs["Sta_Shed_Split"], st_objs["Sta_Campus_Entry"], False, False)
+                style_shape(m, rt_to_cp.shape, line_col=rgb(147, 51, 234), lw=2)
             else:
                 # =============================================================
                 # 方案 A: 左西右东水平流线 + 放大居中正立面清华西门图标 (X = 10 .. 5640, Y = -3180 .. -180)
@@ -1346,7 +1417,7 @@ def build_master_model(app, save_path, ctrl_overrides=None, demand_scale=1.0, n_
             m.NamedViews.Create("WestGate_2D_Stage", "1", 0, -3650, 5670, -140)
             m.NamedViews.Create("KPI_Dashboard", "2", 5710, -3650, 10850, -140)
             m.NamedViews.Create("Stage_and_Dashboard", "3", 0, -3650, 10850, -140)
-            m.NamedViews.Create("Flowchart_Logic", "4", 0, 100, 18200, 12800)
+            m.NamedViews.Create("Flowchart_Logic", "4", 40, 150, 16600, 10100)
         except Exception as e:
             print("  [Note] 2D animation warning:", e)
 
@@ -1394,11 +1465,15 @@ def verify_model_on_disk(app, fp, leave_open=False):
     )
     m2.End()
     m2.BatchMode = False
+    if m2.AreDemoLimitsExceeded:
+        m2.Close()
+        raise RuntimeError(f"{os.path.basename(fp)} exceeded Student Edition limits AFTER Run->End!")
     try:
         m2.ActiveView.ZoomRegion(0, -3650, 10850, -140)
     except Exception:
         m2.ActiveView.ZoomAll()
     m2.SaveAs(fp)
+    print(f"    -> Post-Save Check: Modules={m2.Modules.Count}, DemoLimitsExceeded={m2.AreDemoLimitsExceeded}")
     if leave_open:
         m2.Activate()
     else:
@@ -1410,6 +1485,17 @@ def derive_scenario_from_s0(app, s0_path, fp, overrides, badge, leave_open=False
     m = app.Models.Open(fp)
     m.QuietMode = True
     m.DisableReportDatabase = True
+    scen_stem = os.path.splitext(os.path.basename(fp))[0]
+    for i in range(1, m.Modules.Count + 1):
+        md = m.Modules.Item(i)
+        try:
+            nm = md.Data("Name")
+            if nm == "Out_Vis_Wait_Avg":
+                md.SetData("DOutputFile", f"{scen_stem}_vis_wait.dat")
+            elif nm == "Out_Campus_Wait_Avg":
+                md.SetData("DOutputFile", f"{scen_stem}_campus_wait.dat")
+        except Exception:
+            pass
     if badge != "SCENARIO 0 · BASELINE":
         vals = {
             "Ctrl_PreScreen": overrides.get("Ctrl_PreScreen", 0),

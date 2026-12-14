@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """清华西门周末入校。双模型共用一套逻辑，参数切换提醒、引导与动态共享。"""
 
+import argparse
 import csv
 import json
 import os
@@ -900,8 +901,11 @@ def verify_model_on_disk(app, fp, expected):
             idx = m.Modules.FindByData("Name", name)
             if idx <= 0 or float(m.Modules.Item(idx).Data("Initial Value(1)")) != val:
                 raise ValueError(f"Unexpected {name} in {fp.name}")
-        if (m.NamedViews.Count, m.Stations.Count, m.Routes.Count, m.StatusPlots.Count) != (5, 15, 15, 2):
+        if (m.NamedViews.Count, m.Stations.Count, m.Routes.Count, m.StatusPlots.Count) != (5, 15, 15, 1):
             raise ValueError(f"Missing animation objects in {fp.name}")
+        shared = bool(expected["Ctrl_BorrowMode"])
+        if m.StatusLevels.Count != (7 if shared else 5) or m.StatusVariables.Count != (8 if shared else 6):
+            raise ValueError(f"Unexpected status indicators in {fp.name}")
         m.Go(1)
         if m.State != 12:
             err = fp.with_suffix(".err")
@@ -938,7 +942,7 @@ def derive_combined_from_baseline(app, base_fp, opt_fp):
     """复制已验证的 S0，只替换场景标注、三个策略的参数和输出文件名。"""
     import arena_animation
     shutil.copyfile(base_fp, opt_fp)
-    arena_animation.switch_to_s4(opt_fp)
+    arena_animation.replace_background(opt_fp, "S4")
     m = app.Models.Open(str(opt_fp))
     m.QuietMode = True
     try:
@@ -955,6 +959,7 @@ def derive_combined_from_baseline(app, base_fp, opt_fp):
         for name, suffix in [("Out_Vis_Wait_Avg", "vis_wait"), ("Out_Campus_Wait_Avg", "campus_wait")]:
             module(name).SetData("DOutputFile", f"{opt_fp.stem}_{suffix}.dat")
         arena_animation.overview(m)
+        arena_animation.sharing_indicators(m)
         m.SaveAs(str(opt_fp))
     finally:
         m.QuietMode = True
@@ -962,6 +967,10 @@ def derive_combined_from_baseline(app, base_fp, opt_fp):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--animation-only", action="store_true",
+                        help="仅从已有正式 S0 刷新演示画面，重新派生 S4，不调用剪贴板。")
+    args = parser.parse_args()
     start = time.time()
     app = win32com.client.gencache.EnsureDispatch("Arena.Application")
     app.Visible = True
@@ -975,8 +984,17 @@ def main():
             raise RuntimeError(f"Close {doc.Name} before rebuilding.")
     app.Show(4)
     print("[1/2] Building S0")
-    m = build_master_model(app, str(base))
+    if args.animation_only:
+        import arena_animation
+        shutil.copyfile(Path(MODEL_DIR) / base.name, base)
+        arena_animation.replace_background(base, "S0")
+        m = app.Models.Open(str(base))
+    else:
+        m = build_master_model(app, str(base))
     try:
+        m.QuietMode = True
+        if args.animation_only:
+            arena_animation.refresh(m, "S0", style_shape)
         m.BatchMode = False
         m.SaveAs(str(base))
     finally:

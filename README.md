@@ -2,7 +2,7 @@
 
 **Balancing Visitor Queues and Campus Access at Tsinghua West Gate**
 
-清华大学《数据建模与仿真分析》2026 秋小组项目 · 2026-12-14 更新
+清华大学《数据建模与仿真分析》2026 秋小组项目 · 2026-12-15 更新
 
 ## 1. 打开模型
 
@@ -10,8 +10,8 @@
 
 | 快捷键 | 内容 |
 |---|---|
-| 1 | 现场动画。图标显示队列前段，左侧为总人数。门柱间短条表示当前是否忙碌 |
-| 2 | 队长历史、当前队长、累计入校游客、游客与师生累计平均等待 |
+| 1 | 现场动画。左栏显示时钟、排队总人数和五行角色图例。人物只展示队列前段，门柱间短条表示忙闲 |
+| 2 | 实时队长、累计入校游客、时钟与队长历史。下方依次为游客平均等待（分钟）、师生平均等待（秒）、师生等待超过 30 秒的比例 |
 | 3 | 动画和指标同屏 |
 | 4 | 逻辑全览。下方三个子模型管理排队缓冲、出口统计与共享控制 |
 | 5 | 五个闸机、转左复核及小门去向特写 |
@@ -19,6 +19,15 @@
 按 `5` 放大闸机区。小门的红色实线表示离场，只有持师生预约的误排访客沿橙色虚线转道。[查看 Arena 实机截图](report/figures/arena_gate_detail.png)
 
 在 Variable 表调整参数后，重新运行。场景标题标记原始文件，手动改参后保持不变。
+
+S0 仪表盘采用深石板灰，S4 采用清华紫。S4 在队首标出证件提醒和选道引导。紫色虚线标出共享开启时的可选路径，`Shared` 下方与仪表盘 `SHARING` 旁的灯条同步显示共享状态，灰色为关闭，橙色为开启。共享阈值从控制变量读取。系统每 30 秒检查一次，实际分流还取决于中右道人数和共享道余量。
+
+三个等待指标显示当前这一轮的累计结果。第三项的分母是已完成通行并记录等待的师生口用户。比较方案请看下文 30 次重复的结果。
+
+| 实机画面 | S0 现状 | S4 组合 |
+|---|---|---|
+| 现场 | [图例与队列](report/figures/arena_S0_map.png) | [共享开启](report/figures/arena_S4_map.png) · [共享关闭](report/figures/arena_S4_closed.png) |
+| 仪表盘 | [三项等待指标](report/figures/arena_S0_dashboard.png) | [共享状态与阈值](report/figures/arena_S4_dashboard.png) |
 
 | 参数 | S0 | S4 | 含义 |
 |---|---:|---:|---|
@@ -151,6 +160,8 @@ python scripts/07_verify_delivery.py --reports
 直接下载的仓库可以运行 `python scripts/07_verify_delivery.py`，核对两份模型的内嵌底图、方案比例和 32 份原生等待数据。上面的 `--reports` 还会用本地运行报告检查 480 次人数守恒和演示首轮一致性。
 
 底图源文件在 `arena_model/assets/animation/scene.html`。修改后用 Playwright 和 Chromium 运行 `python scripts/render_animation_assets.py`，再重建演示文件。仓库已提供渲染好的 PNG。
+
+仅刷新本版动画时，可在渲染后运行 `python scripts/02_build_arena_model.py --animation-only`。该命令在临时副本中更新 S0 的内嵌底图和动画对象，再从 S0 派生 S4。它不使用剪贴板。变更流程、参数或输入数据后仍需完整重建。
 
 可选运行 `python scripts/05_check_calibration.py` 校验 8 组候选的队长误差。加 `--rerun` 可从 Arena 重跑候选，正式模型及 16 组原生统计不受影响。`baseline_reference_20261213.csv` 是上一版的 16 个队长和 14 个等待对照值。
 

@@ -119,18 +119,18 @@ def embed(m):
     sel.DeselectAll()
 
 
-def switch_to_s4(path):
-    """Replace the embedded chart/map in the closed S4 copy. Preserve Arena's BMP header."""
-    src, dest = bitmap("S0"), bitmap("S4")
+def replace_background(path, scenario):
+    """Replace only the full-size map in a closed working copy, preserving its BMP header."""
+    dest = bitmap(scenario)
     with olefile.OleFileIO(str(path), write_mode=True) as doc:
-        streams = [k for k in doc.listdir() if doc.get_size(k) == len(src)]
+        streams = [k for k in doc.listdir() if doc.get_size(k) == len(dest)]
         backgrounds = []
         for stream in streams:
             b = doc.openstream(stream).read()
-            if b[:2] == b'BM' and b[54:] == src[54:]:
+            if b[:2] == b'BM' and b[10:30] == dest[10:30]:
                 backgrounds.append((stream, b[:54]))
         if len(backgrounds) != 1:
-            raise ValueError("Expected one embedded S0 map in the model copy")
+            raise ValueError("Expected one embedded 3304 x 900 map in the model copy")
         key, header = backgrounds[0]
         doc.write_stream(key, header + dest[54:])
 
@@ -142,7 +142,7 @@ def overview(m):
     view.ZoomRegion(*rect(-2, -2, 1602, 902))
 
 
-def metrics(m, draw_text, draw_line):
+def metrics(m, draw_text=None, draw_line=None):
     def number(box, expr, fmt, fore, dashboard=False):
         bg = color("fcfbf7" if dashboard else "fcfcf9")
         obj = m.StatusVariables.Create(*rect(*box, dashboard), expr, fmt, False,
@@ -155,12 +155,10 @@ def metrics(m, draw_text, draw_line):
                                     bg, bg, color("271732" if dashboard else NAVY))
         obj.UseTitle = False
 
-    def plot(box, dashboard=False):
-        bg = color("fcfbf7" if dashboard else "fcfcf9")
-        accent = color("9d73bd" if dashboard else "65aa97")
-        edge = color("d3c6db") if dashboard else bg
-        obj = m.StatusPlots.Create(*rect(*box, dashboard), 90, True, False, 1, 0,
-                                   accent, edge, bg)
+    def plot():
+        bg, accent = color("fcfbf7"), color("9d73bd")
+        obj = m.StatusPlots.Create(*rect(626, 316, 1524, 598, True), 90, True, False, 1, 0,
+                                   accent, color("d3c6db"), bg)
         obj.UseTitle = False
         obj.ShowXLabels = obj.ShowYLabels = False
         obj.TimeRange = 90
@@ -168,20 +166,20 @@ def metrics(m, draw_text, draw_line):
         obj.FillAreaColor = accent
         obj.BackgroundColor = bg
         # A small history drops the start of the peak even when the time range is correct.
-        obj.AddExpression(QUEUE, 0, 340, 12000, False, color(PURPLE if dashboard else TEAL))
+        obj.AddExpression(QUEUE, 0, 340, 12000, False, color(PURPLE))
 
     visitor, campus = "TAVG(Tally_Vis_TotalWait)", "TAVG(Tally_Campus_WaitSec)"
-    number((31, 288, 226, 377), QUEUE, "##0", TEAL)
-    number((32, 554, 173, 603), visitor, "#0.00", NAVY)
-    number((32, 639, 173, 684), campus, "#0.00", NAVY)
-    clock((31, 767, 273, 822))
-    plot((32, 398, 276, 462))
+    number((31, 310, 209, 386), QUEUE, "##0", TEAL)
+    clock((108, 220, 277, 263))
     number((569, 97, 823, 207), QUEUE, "##0", PURPLE, True)
     number((961, 106, 1143, 185), "Var_Vis_Passed", "###0", "271732", True)
     clock((1291, 113, 1536, 169), True)
-    number((573, 756, 837, 849), visitor, "#0.00", "271732", True)
-    number((1113, 756, 1377, 849), campus, "#0.00", "271732", True)
-    plot((626, 316, 1524, 598), True)
+    number((573, 758, 762, 849), visitor, "#0.00", "271732", True)
+    number((910, 758, 1099, 849), campus, "#0.00", "271732", True)
+    number((1245, 758, 1457, 849), "100 * TAVG(Tally_Campus_Over30s)", "##0.00", "271732", True)
+    plot()
+    if draw_text is None:  # The existing scale and ticks stay in place on a visual refresh.
+        return
     for value in (0, 100, 200, 300):
         y = 598 - value * 282 / 340
         draw_text(m, *xy(570 if value else 593, y + 7, True), str(value), size=79, color=color("5f536a"))
@@ -191,6 +189,67 @@ def metrics(m, draw_text, draw_line):
         draw_line(m, *rect(x, 599, x, 609, True), color("baa9c9"))
         draw_text(m, *xy(x - (5 if not minutes else 12), 636, True), str(minutes),
                   size=79, color=color("5f536a"))
+
+
+def sharing_indicators(m):
+    """Only the combined model has an open/closed lamp and editable thresholds."""
+    for area in (rect(993, 537, 1067, 549), rect(887, 269, 941, 285, True)):
+        m.StatusLevels.Create(*area, "Var_TidalOpen", 0, 2, 0, 1,
+                              color("e3e5e6"), color("babfc1"), color("ef8524"))
+    paper = color("fcfbf7")
+    for x, expr in ((1126, "Ctrl_TidalOpen"), (1265, "Ctrl_TidalClose")):
+        field = m.StatusVariables.Create(*rect(x, 260, x+57, 293, True), expr, "##0",
+                                         False, paper, paper, color(PURPLE), "Arial")
+        field.UseTitle = False
+
+
+SHARED_BEND = [(1174, 625), (1120, 602), (1085, 590)]
+
+
+def refresh(m, scenario, style_shape):
+    """Refresh the existing native views without recreating any flowchart modules."""
+    overview(m)
+    v = m.ActiveView
+    sel = v.Selection
+    before = m.Modules.Count, m.Connections.Count, m.Queues.Count
+    def remove(shape):
+        sel.DeselectAll()
+        sel.Add(shape)
+        if sel.Count != 1:
+            raise RuntimeError("Could not select a single animation object")
+        sel.Delete()
+
+    for group in (m.StatusClocks, m.StatusPlots, m.StatusVariables):
+        for i in range(group.Count, 0, -1):
+            remove(group.Item(i).shape)
+    for i in range(m.StatusLevels.Count, 0, -1):
+        level = m.StatusLevels.Item(i)
+        if level.expression == "Var_TidalOpen":
+            remove(level.shape)
+    metrics(m)
+    if scenario == "S4":
+        sharing_indicators(m)
+    v.SetLayer(16, True)
+    try:
+        stations = {m.Stations.Item(i).Identifier: m.Stations.Item(i)
+                    for i in range(1, m.Stations.Count + 1)}
+        start, end = stations["Sta_Shed_Split"], stations["Sta_Tidal_Gate"]
+        routes = [m.Routes.Item(i) for i in range(1, m.Routes.Count + 1)]
+        old, = [r for r in routes if r.Source.Identifier == start.Identifier
+                and r.Destination.Identifier == end.Identifier]
+        remove(old.shape)
+        vertices = [xy(x, y) for x, y in SHARED_BEND]
+        args = [win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_I4, list(col))
+                for col in zip(*vertices)]
+        route = m.Routes.Create(start, end, False, False, *args)
+        style_shape(m, route.shape, line_col=color(PURPLE), lw=1)
+        if route.shape.PointCount != len(vertices) + 2:
+            raise RuntimeError("Incomplete shared-lane route")
+    finally:
+        v.SetLayer(16, False)
+    if before != (m.Modules.Count, m.Connections.Count, m.Queues.Count):
+        raise RuntimeError("Animation refresh changed the model")
+    overview(m)
 
 
 def lanes(m, style_shape):
@@ -241,7 +300,8 @@ def lanes(m, style_shape):
     route("MR_Exit", "MR_Top", TEAL, [(1264, 273), (1545, 273), (1545, 239),
           (1264, 239), (1264, 206), (1545, 206), (1545, 173), (1264, 173),
           (1264, 140), (1545, 140)])
-    route("Shed_Split", "Tidal_Gate", RUST)
+    # Follow the conditional arc above the side gate, clear of the exit path.
+    route("Shed_Split", "Tidal_Gate", PURPLE, SHARED_BEND)
     route("Shed_Split", "Left_Wide", TEAL)
 
     # A failed scan rejoins the accessible lane. Only a refused entry goes through

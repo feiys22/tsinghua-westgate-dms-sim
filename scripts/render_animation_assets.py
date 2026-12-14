@@ -21,6 +21,15 @@ def main():
             page.goto("about:blank")
             page.goto((ASSETS / "scene.html").as_uri() + "#" + scenario)
             page.evaluate("document.fonts.ready")
+            page.evaluate("""async () => {
+                const icons = Array.from(document.querySelectorAll("svg image"))
+                if (icons.length !== 6) throw Error("Expected six legend icons")
+                await Promise.all(icons.map(node => {
+                    const image = new Image()
+                    image.src = node.getAttribute("href")
+                    return image.decode()
+                }))
+            }""")
             if page.locator("svg").count() != 2 or scenario not in page.locator("svg").first.text_content():
                 raise ValueError(f"Missing artwork for {scenario}")
             page.screenshot(path=ASSETS / f"{scenario}.png")

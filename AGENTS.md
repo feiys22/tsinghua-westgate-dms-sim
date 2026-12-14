@@ -1,6 +1,6 @@
 # 清华大学西门周末排队系统仿真（DMS 2026 秋小组大作业）· 项目与 Agent 协作指南
 
-> **最后更新**：2026-12-14
+> **最后更新**：2026-12-15
 > 本文档面向本组同学及后续接手的 AI Agent，记录项目第一性原理研究框架、当前已验证的仓库资产、DMS-12 模块化升级与公平排队规则、Arena 16.20 自动化工程硬经验，以及答辩前的收尾清单。
 
 ---
@@ -127,6 +127,10 @@
 [现场拟合图](report/figures/fig1_validation_queue_and_wait.png) · [五方案图](report/figures/fig2_scenario_kpi_comparison.png) · [闸机图](report/figures/fig3_gate_utilization_balance.png) · [压力测试](report/figures/fig4_sensitivity_and_stress.png) · [后段计时与分流](report/figures/fig5_observation_checks.png) · [转入敏感性](report/figures/fig6_campus_rerouting.png)
 
 ### 关键文件
+
+- 现场左栏使用六张原始角色图标组成五行图例，步行和骑车师生共用一行。黄色图标表示预约问题，其中包含可以转去师生入口的访客。仪表盘仅保留一张队长图。三项累计指标为游客平均等待（分钟）、师生平均等待（秒）及师生等待超过 30 秒的比例，第三项取 `100 * TAVG(Tally_Campus_Over30s)`。
+- S0 为深石板灰封面，S4 为清华紫。S4 的共享路径为条件提示，地图和仪表盘的共享灯均绑定 `Var_TidalOpen`。阈值分别读取 `Ctrl_TidalOpen` 和 `Ctrl_TidalClose`，每 30 秒检查一次。门柱间的忙闲条仍读取各自资源状态。
+- 只更新演示画面时，先执行 `python scripts/render_animation_assets.py`，再执行 `python scripts/02_build_arena_model.py --animation-only`。该路径复用 S0 内嵌位图槽，避免剪贴板粘贴失败。流程或输入变动时按 README 全量重建。
 
 - 两个正式模型为 `arena_model/WestGate_S0_Baseline.doe`、`arena_model/WestGate_S4_Combined.doe`。1–5 键依次为现场、仪表盘、同屏、流程图、闸机特写。模型各跑一次，统计以批量结果为准。
 - 参数和模型同源。按 README 中 01 → 02 → 04 → 03 的顺序复现。S1 改 `Ctrl_ReminderGain`，S2 改 `Ctrl_MidTie` 与 `Ctrl_MidLonger`，S3 改 `Ctrl_BorrowMode`，S4 合并三组。共享开关由 `Ctrl_TidalOpen` 和 `Ctrl_TidalClose` 控制。校准改 `Ctrl_PeakFactor`、`Ctrl_Recovery`、`Ctrl_EndRecovery` 和 `Ctrl_LateFactor`，劝离者转入比例改 `Ctrl_RedirectShare`。

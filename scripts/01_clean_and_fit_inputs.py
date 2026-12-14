@@ -432,7 +432,7 @@ def main():
     p_left_manual = (tot_left / tot_split) * left_manual_share # 0.0303
     p_free_child = tot_child / tot_split                       # 0.0756
     p_reject_total = tot_rej / tot_split                       # 0.1589
-    # 未记录误排者身份。主实验只统计劝离，未知转师生比例在 Arena 做可调情景。
+    # 仅在游客口拒绝者中分配去向。10% 是周六时间匹配的试算值，30% 为高转入情景。
 
     reject_effort = sum(x["rej_batch"] for x in split_records) / tot_rej
 
@@ -587,6 +587,10 @@ def main():
     print("Effective rates (FIFO estimates only):", calibration)
     model_params = {
         "calibration": calibration,
+        "redirect_share": 0.10,
+        "redirect_share_high": 0.30,
+        "side_gate_walk_sec": 5,
+        "campus_transfer_walk_sec": [10, 15, 20],
         "reject_effort_per_person": round(reject_effort, 5),
         "initial_backlog_people": val_q_rows[0]["observed_queue"],
         "start_min_after_1300": first_offset_min,

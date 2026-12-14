@@ -51,6 +51,22 @@ def mean_hw95(vals):
     return mu, t_val * math.sqrt(var / n)
 
 
+def native_wait_stats(folder, scenario, n_reps):
+    """直接汇总 Output Analyzer 的双精度等待值，避免 .out 中间舍入。"""
+    result = {}
+    for kind, unit in (("vis", "min"), ("campus", "sec")):
+        name = f"{scenario}_{kind}_wait.dat"
+        with open(os.path.join(folder, name), "rb") as stream:
+            raw = stream.read().split(b"\x1a", 1)[1]
+        obs = [(x, y) for x, y in struct.iter_unpack("<dd", raw) if x > 0]
+        if [x for x, _ in obs] != list(range(1, n_reps + 1)):
+            raise ValueError(f"Missing or unordered replications in {name}")
+        avg, hw = mean_hw95([y for _, y in obs])
+        result[f"{kind}_wait_avg_{unit}"] = round(avg, 3)
+        result[f"{kind}_wait_hw95_{unit}"] = round(hw, 3)
+    return result
+
+
 def _f(s):
     return 0.0 if s in ("--", "") else float(s)
 
@@ -342,6 +358,7 @@ def attach_experiment_probes(builder, m, scen_id):
     out_specs = [
         ("Out_Passed", "Var_Vis_Passed", "Out_Passed"),
         ("Out_Vis_UsedTidal", "Var_Vis_UsedTidal", "Out_Vis_UsedTidal_Cnt"),
+        ("Out_Redirected", "Var_Vis_Redirected", "Out_Redirected_Cnt"),
     ]
     for k, (nm, expr, lbl) in enumerate(out_specs):
         st = m.Modules.Create("AdvancedProcess", "Statistic", 6200 + k * 400, 13200)
@@ -363,7 +380,7 @@ def run_one_scenario(app, builder, scen_id, overrides, demand_scale=1.0, n_reps=
     if template is None:
         m = builder.build_master_model(
             app, tmp_doe, ctrl_overrides=overrides, demand_scale=demand_scale,
-            n_reps=n_reps, add_animation=False, scenario_badge=scen_id, replay=replay,
+            n_reps=n_reps, add_animation=False, replay=replay,
         )
         attach_experiment_probes(builder, m, scen_id)
     else:
@@ -417,12 +434,9 @@ def run_one_scenario(app, builder, scen_id, overrides, demand_scale=1.0, n_reps=
     if len(reps) != n_reps:
         raise RuntimeError(f"{scen_id}: expected {n_reps} reps in .out, parsed {len(reps)}")
 
+    wait_stats = native_wait_stats(TMP_DIR, scen_id, n_reps)
     for suf in ("_vis_wait.dat", "_campus_wait.dat"):
         src_dat = os.path.join(TMP_DIR, f"{scen_id}{suf}")
-        with open(src_dat, "rb") as fh:
-            data = fh.read().split(b"\x1a", 1)[1]
-        if sum(x > 0 for x, _ in struct.iter_unpack("<dd", data)) != n_reps:
-            raise ValueError(f"Unexpected samples in {src_dat}")
         shutil.copy2(src_dat, os.path.join(DAT_DIR, f"{scen_id}{suf}"))
 
     # 首次快照用于初始化，最后一次在 14:30 之后。这两个点不能当成预测。
@@ -456,7 +470,6 @@ def run_one_scenario(app, builder, scen_id, overrides, demand_scale=1.0, n_reps=
     for start, end, n in zip(joined, left, get_t("Tally_Vis_TotalWait", "obs")):
         if start - end != n:
             raise ValueError(f"Sidewalk conservation failed: {start} - {end} != {n}")
-    vis_avg, vis_hw = mean_hw95(get_t("Tally_Vis_TotalWait", "avg"))
     vis_max, _ = mean_hw95(get_t("Tally_Vis_TotalWait", "max"))
     early_avg, late_avg = grouped_waits(scen_id, n_reps, builder.PARAMS["start_min_after_1300"])
     st_avg, st_hw = mean_hw95(get_t("Tally_Stroller_Wait", "avg"))
@@ -464,7 +477,6 @@ def run_one_scenario(app, builder, scen_id, overrides, demand_scale=1.0, n_reps=
     q_avg, q_hw = mean_hw95(get_d("Total_Snake_Queue", "avg"))
     q_max, _ = mean_hw95(get_d("Total_Snake_Queue", "max"))
     tidal_act, _ = mean_hw95([x * 100.0 for x in get_d("Tidal_Gate_Active", "avg")])
-    camp_avg, camp_hw = mean_hw95(get_t("Tally_Campus_WaitSec", "avg"))
     camp_o30, _ = mean_hw95([x * 100.0 for x in get_t("Tally_Campus_Over30s", "avg")])
 
     u_mid, _ = mean_hw95([x * 100.0 for x in get_d("Res_Gate_Mid.Utilization", "avg")])
@@ -475,6 +487,10 @@ def run_one_scenario(app, builder, scen_id, overrides, demand_scale=1.0, n_reps=
 
     vis_pass, _ = mean_hw95(get_o("Out_Passed"))
     vis_rej, _ = mean_hw95(get_d("CountRejectionsHistory", "final"))
+    diverted = get_o("Out_Redirected_Cnt")
+    refusals = get_d("CountRejectionsHistory", "final")
+    if any(not 0 <= count <= total for count, total in zip(diverted, refusals)):
+        raise ValueError(f"Redirected count outside visitor refusals in {scen_id}")
     vis_tid, _ = mean_hw95(get_o("Out_Vis_UsedTidal_Cnt"))
     vis_str, _ = mean_hw95(get_t("Tally_Stroller_Wait", "obs"))
     camp_pass, _ = mean_hw95(get_t("Tally_Campus_WaitSec", "obs"))
@@ -494,14 +510,14 @@ def run_one_scenario(app, builder, scen_id, overrides, demand_scale=1.0, n_reps=
         "recovery_stop_min": overrides.get("Ctrl_EndRecovery", builder.CAL["recovery_stop_min"]),
         "peak_factor": overrides.get("Ctrl_PeakFactor", builder.PEAK_FACTOR),
         "recovery_factor": overrides.get("Ctrl_Recovery", builder.RECOVERY_FACTOR),
-        "redirect_share": overrides.get("Ctrl_RedirectShare", 0),
+        "redirect_share": overrides.get("Ctrl_RedirectShare", builder.REDIRECT_SHARE),
         "joined": round(mean_hw95(joined)[0], 2),
         "remaining_sidewalk": round(mean_hw95(left)[0], 2),
         "queue_mae": round(sum(errors)/len(errors), 2) if scen_id.startswith(("S0_", "Cal_")) else "",
         "middle_scans": round(mean_hw95(get_o("Res_Gate_Mid.NumberSeized"))[0], 2),
         "right_scans": round(mean_hw95(get_o("Res_Gate_Right.NumberSeized"))[0], 2),
-        "vis_wait_avg_min": round(vis_avg, 3),
-        "vis_wait_hw95_min": round(vis_hw, 3),
+        "vis_wait_avg_min": wait_stats["vis_wait_avg_min"],
+        "vis_wait_hw95_min": wait_stats["vis_wait_hw95_min"],
         "vis_wait_max_min": round(vis_max, 3),
         "vis_early_wait_min": round(early_avg, 3),
         "vis_late_wait_min": round(late_avg, 3),
@@ -512,8 +528,8 @@ def run_one_scenario(app, builder, scen_id, overrides, demand_scale=1.0, n_reps=
         "snake_q_hw95": round(q_hw, 3),
         "snake_q_max": round(q_max, 1),
         "tidal_active_pct": round(tidal_act, 2),
-        "campus_wait_avg_sec": round(camp_avg, 3),
-        "campus_wait_hw95_sec": round(camp_hw, 3),
+        "campus_wait_avg_sec": wait_stats["campus_wait_avg_sec"],
+        "campus_wait_hw95_sec": wait_stats["campus_wait_hw95_sec"],
         "campus_over30s_pct": round(camp_o30, 2),
         "util_mid": round(u_mid, 2),
         "util_right": round(u_right, 2),
@@ -522,6 +538,9 @@ def run_one_scenario(app, builder, scen_id, overrides, demand_scale=1.0, n_reps=
         "util_campus_tidal": round(u_ctid, 2),
         "vis_passed": round(vis_pass, 1),
         "vis_rejected": round(vis_rej, 1),
+        "vis_redirected": round(mean(diverted), 2),
+        "vis_leaving": round(mean(refusals) - mean(diverted), 2),
+        "realized_redirect_pct": round(100 * sum(diverted) / sum(refusals), 2) if sum(refusals) else 0,
         "vis_used_tidal": round(vis_tid, 1),
         "vis_stroller_pass": round(vis_str, 1),
         "campus_passed": round(camp_pass, 1),
@@ -550,7 +569,8 @@ def main():
         ("Cal_100", {"Ctrl_PeakFactor": 1.0, "Ctrl_Recovery": 1.0, "Ctrl_LateFactor": 1.0}, 1.0),
         ("Cal_NoBurst", {"Ctrl_Recovery": 1.0, "Ctrl_LateFactor": 1.0}, 1.0),
         ("Sens_Flat_S4", {**builder.COMBINED, "Ctrl_PeakFactor": 1.0, "Ctrl_Recovery": 1.0, "Ctrl_LateFactor": 1.0}, 1.0),
-        ("Sens_Redirect30", {"Ctrl_RedirectShare": 0.30}, 1.0),
+        ("Sens_Redirect30", {"Ctrl_RedirectShare": builder.REDIRECT_HIGH}, 1.0),
+        ("Sens_Redirect30_S4", {**builder.COMBINED, "Ctrl_RedirectShare": builder.REDIRECT_HIGH}, 1.0),
         ("Schedule_S0", {}, 1.0),
         ("Schedule_S4", builder.COMBINED, 1.0),
         ("Stress_1.3x_Baseline", {}, 1.3),

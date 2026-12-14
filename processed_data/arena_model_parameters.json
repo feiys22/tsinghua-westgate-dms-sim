@@ -12,6 +12,14 @@
     "late_factor": 1.3,
     "recovery_stop_min": 28.4577
   },
+  "redirect_share": 0.1,
+  "redirect_share_high": 0.3,
+  "side_gate_walk_sec": 5,
+  "campus_transfer_walk_sec": [
+    10,
+    15,
+    20
+  ],
   "reject_effort_per_person": 0.47561,
   "initial_backlog_people": 266,
   "start_min_after_1300": 2.5423,

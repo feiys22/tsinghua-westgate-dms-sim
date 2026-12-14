@@ -2,16 +2,13 @@
 """清华西门周末入校。双模型共用一套逻辑，参数切换提醒、引导与动态共享。"""
 
 import csv
-import io
 import json
 import os
 import shutil
-import sys
 import time
-import pythoncom
-import win32clipboard
+from pathlib import Path
+
 import win32com.client
-from PIL import Image
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROC_DIR = os.path.join(BASE_DIR, "processed_data")
@@ -25,6 +22,10 @@ CAL = PARAMS["calibration"]
 PEAK_FACTOR = CAL["initial_factor"]
 RECOVERY_FACTOR = CAL["recovery_factor"]
 LATE_FACTOR = CAL["late_factor"]
+REDIRECT_SHARE = PARAMS["redirect_share"]
+REDIRECT_HIGH = PARAMS["redirect_share_high"]
+SIDE_GATE_SEC = PARAMS["side_gate_walk_sec"]
+WALK_MIN, WALK_MODE, WALK_MAX = PARAMS["campus_transfer_walk_sec"]
 
 
 def replay_arrivals():
@@ -113,7 +114,8 @@ def create_res(m, name, cap=1):
 def create_entity(m, name, pic):
     e = m.Modules.Create("BasicProcess", "Entity", 1320, 12800)
     e.SetData("Name", name)
-    e.SetData("Picture", pic)
+    if pic:
+        e.SetData("Picture", pic)
     return e
 
 
@@ -238,7 +240,6 @@ def build_master_model(
     demand_scale=1.0,
     n_reps=1,
     add_animation=True,
-    scenario_badge="BASELINE (S0)",
     replay=True,
 ):
     ctrl = {
@@ -252,13 +253,15 @@ def build_master_model(
         "Ctrl_Recovery": RECOVERY_FACTOR,
         "Ctrl_LateFactor": LATE_FACTOR,
         "Ctrl_EndRecovery": CAL["recovery_stop_min"],
-        "Ctrl_RedirectShare": 0,  # 未知身份，单独做敏感性分析
+        "Ctrl_RedirectShare": REDIRECT_SHARE,
     }
     if ctrl_overrides:
         unknown = set(ctrl_overrides) - set(ctrl)
         if unknown:
             raise ValueError(f"Unknown controls: {unknown}")
         ctrl.update(ctrl_overrides)
+    if not 0 <= ctrl["Ctrl_RedirectShare"] <= 1:
+        raise ValueError("Ctrl_RedirectShare must be a probability")
 
     m = app.Models.Add()
     m.BatchMode = True
@@ -276,9 +279,11 @@ def build_master_model(
     m.ProjectTitle = "West Gate - Visitor Queues and Campus Access"
     m.AnalystName = "DMS Group 2026"
 
-    # 注册 6 套独立名称透明角色图标 (多数人群保持精致人物 + 少数吸睛彩蛋换成皮卡丘/可达鸭/萌系小熊猫!)
+    # 演示时嵌入本组的六套角色。批量计算不加载图片库。
     plb_chars = os.path.join(MODEL_DIR, "assets", "WestGate_Characters.plb")
-    if os.path.exists(plb_chars):
+    if add_animation:
+        if not os.path.isfile(plb_chars):
+            raise FileNotFoundError(plb_chars)
         ep = m.EntityPictures.Item(1)
         for st_name, pic_idx in [
             ("Picture.WG_Normal",   3),   # 蓝背包普通游客 (人物主体)
@@ -293,10 +298,10 @@ def build_master_model(
     # ---------------------------------------------------------
     # 1. 全局数据定义 (Entity / Attribute / Variable / Resource / Set / Schedule / Statistic)
     # ---------------------------------------------------------
-    create_entity(m, "Visitor", "Picture.WG_Normal")
-    create_entity(m, "Campus User", "Picture.WG_Walk")
-    create_entity(m, "Control Token", "Picture.WG_Normal")
-    create_entity(m, "Photo Visitor", "Picture.WG_Photo")
+    create_entity(m, "Visitor", "Picture.WG_Normal" if add_animation else None)
+    create_entity(m, "Campus User", "Picture.WG_Walk" if add_animation else None)
+    create_entity(m, "Control Token", "Picture.WG_Normal" if add_animation else None)
+    create_entity(m, "Photo Visitor", "Picture.WG_Photo" if add_animation else None)
 
     for aname in [
         "Attr_ArriveTime",
@@ -320,6 +325,7 @@ def build_master_model(
     create_var(m, "Var_InTransit", init_val=0)
     create_var(m, "Var_Vis_Passed", init_val=0)
     create_var(m, "Var_Vis_Rejected", init_val=0)
+    create_var(m, "Var_Vis_Redirected", init_val=0)
     create_var(m, "Var_Vis_UsedTidal", init_val=0)
     create_var(m, "Var_Vis_StrollerPass", init_val=0)
     create_var(m, "Var_Campus_Passed", init_val=0)
@@ -331,20 +337,14 @@ def build_master_model(
     ]:
         create_res(m, rname, cap=1)
 
-    pic_set = m.Modules.Create("BasicProcess", "Set", 2340, 12800)
-    pic_set.SetData("Name", "Set_Visitor_Pics")
-    pic_set.SetData("Type", "Entity Picture")
-    for idx_p, pname in enumerate(
-        [
-            "Picture.WG_Normal",   # 1: 普通刷证游客
-            "Picture.WG_Stroller", # 2: 推车/拉杆箱游客 (萌系熊猫)
-            "Picture.WG_Normal",   # 3: 人工/护照核验游客
-            "Picture.WG_Normal",   # 4: 免票儿童
-            "Picture.WG_Reject",   # 5: 未预约劝离 (抱头可达鸭)
-        ],
-        start=1,
-    ):
-        pic_set.SetData(f"Picture Name({idx_p})", pname)
+    visitor_picture = []
+    if add_animation:
+        pic_set = m.Modules.Create("BasicProcess", "Set", 2340, 12800)
+        pic_set.SetData("Name", "Set_Visitor_Pics")
+        pic_set.SetData("Type", "Entity Picture")
+        for idx_p, pname in enumerate(("Normal", "Stroller", "Normal", "Normal", "Reject"), 1):
+            pic_set.SetData(f"Picture Name({idx_p})", f"Picture.WG_{pname}")
+        visitor_picture.append(("other", "Entity.Picture", "Set_Visitor_Pics(Attr_VisitorType)"))
 
     q_tidal = m.Modules.Create("BasicProcess", "Queue", 2640, 12800)
     q_tidal.SetData("Name", "Tidal Shared Turnstile.Queue")
@@ -513,7 +513,7 @@ def build_master_model(
             ("attr", "Attr_VisitorType", "Arr_VType(Var_Head)"),
             ("attr", "Attr_EntityKind", "1"),
             ("attr", "Attr_Prio", "2"),
-            ("other", "Entity.Picture", "Set_Visitor_Pics(Attr_VisitorType)"),
+            *visitor_picture,
             ("var", "Var_Head", "Var_Head + 1"),
             ("var", "Var_Upstream_Q", "Var_Upstream_Q - 1"),
         ],
@@ -670,7 +670,7 @@ def build_master_model(
         ("attr", "Attr_ArriveTime", "TNOW"), ("attr", "Attr_EntityKind", "1"),
         ("attr", "Attr_Prio", "2"), ("attr", "Attr_VisitorType", vtype_disc),
         ("var", "Var_Joined", "Var_Joined + 1"),
-        ("other", "Entity.Picture", "Set_Visitor_Pics(Attr_VisitorType)"),
+        *visitor_picture,
     ], gxy(X1, Y1, 1.4, 0.13))
     gt_fifo = create_goto(m, "To_Sub1_FIFO_In", gxy(X1, Y1, 2.7, 0.13))
     lb_snk = create_label(m, "From_Sub1_Queue_Front", gxy(X1, Y1, 4, 0.13))
@@ -725,15 +725,24 @@ def build_master_model(
     choose = create_decide(m, "Choose Middle Gate",
         f"({mid} < {right}) || (({mid} == {right}) && (Attr_Choice < Ctrl_MidTie)) || "
         f"(({mid} < 3) && (Attr_Choice < Ctrl_MidLonger))", pos(6.6))
-    middle = create_process(m, "Mid ID Turnstile", "Res_Gate_Mid", scan_time(expr_mid_ok), "Seconds", pos(7.8, -0.5))
-    right_gate = create_process(m, "Right ID Turnstile", "Res_Gate_Right", scan_time(expr_right_ok), "Seconds", pos(7.8, 0.5))
-    reject = create_decide(m, "Invalid Entry", "Attr_VisitorType >= 5", pos(9))
+    middle = create_process(m, "Mid ID Turnstile", "Res_Gate_Mid", scan_time(expr_mid_ok), "Seconds", pos(7.67, -0.5))
+    right_gate = create_process(m, "Right ID Turnstile", "Res_Gate_Right", scan_time(expr_right_ok), "Seconds", pos(7.67, 0.5))
+    mid_result = create_station(m, "Middle Check Result", "Sta_Middle_Check", (8080, 2520))
+    right_result = create_station(m, "Right Check Result", "Sta_Right_Check", (8080, 3160))
+    reject = create_decide(m, "Invalid Entry", "Attr_VisitorType >= 5", pos(9.11))
+    # 选道已经结束。在游客口拒绝后只抽一次去向，计数与实际路径共用同一结果。
     count = create_assign(m, "Count Invalid Entries", [
         ("var", "Var_Vis_Rejected", "Var_Vis_Rejected + 1"),
+        ("attr", "Attr_Choice", "UNIF(0,1,10)"),
+        ("var", "Var_Vis_Redirected", "Var_Vis_Redirected + (Attr_Choice < Ctrl_RedirectShare)"),
     ], pos(9, -1))
-    campus = create_decide(m, "Campus Redirect", "UNIF(0,1,10) < Ctrl_RedirectShare", pos(10.3, -1))
-    redirect = create_route(m, "Walk to Campus Gates", "Sta_Campus_Entry", "TRIA(20,30,40,8)", "Seconds", pos(11.55, -1.2))
-    leave = create_dispose(m, "Unbooked Exit", pos(11.55, -0.55))
+    campus = create_decide(m, "Host Reservation", "Attr_Choice < Ctrl_RedirectShare", pos(10.3, -1))
+    # 两种去向均先经过小门。仅转入师生队列者再走 10–20 秒。
+    redirect = create_route(m, "Walk to Campus Gates", "Sta_Campus_Entry",
+                            f"{SIDE_GATE_SEC} + TRIA({WALK_MIN},{WALK_MODE},{WALK_MAX},10)", "Seconds", pos(11.55, -1.2))
+    denied = create_route(m, "Walk to Side Gate", "Sta_Denied_Outside", str(SIDE_GATE_SEC), "Seconds", (10986, 2460))
+    outside = create_station(m, "Leave via Side Gate", "Sta_Denied_Outside", (420, 2188))
+    leave = create_dispose(m, "Unbooked Exit", (1490, 2188))
     failed = create_decide(m, "Scan Failed", "Attr_ScanFail == 1", pos(10.3))
     retry = create_route(m, "Retry at Wide Gate", "Sta_Left_Wide", "2.5", "Seconds", pos(10.3, 1.25))
     passed = create_goto(m, "To_Sub2_Exit_MR", pos(11.55))
@@ -745,11 +754,14 @@ def build_master_model(
     split(share, reserve, choose)
     connect(m, reserve, to_shared)
     split(choose, middle, right_gate)
-    connect(m, middle, reject)
-    connect(m, right_gate, reject)
+    connect(m, middle, mid_result)
+    connect(m, right_gate, right_result)
+    connect(m, mid_result, reject, "Next", "Label")
+    connect(m, right_result, reject, "Next", "Label")
     split(reject, count, failed)
     connect(m, count, campus)
-    split(campus, redirect, leave)
+    split(campus, redirect, denied)
+    connect(m, outside, leave, "Next", "Label")
     split(failed, retry, passed)
 
     # ROW 3 (Y = 4320..5820): 3A Left Wide Gate + 3B South Arch Campus & Priority Tidal (0 交叉, 上沿留足呼吸感!)
@@ -759,20 +771,28 @@ def build_master_model(
     gt_el = create_goto(m, "To_Sub2_Exit_Left", gxy(X3L, Y3L, 2.5, 0))
     connect(m, st_lw, proc_lw, "Next", "Label"); connect(m, proc_lw, gt_el)
 
-    # 误排师生从师生入口开始按步行者计算师生等待。
+    # 师生预约访客在到达师生队尾后登记为步行者。原有游客口等待记录仍保留。
     X3R, Y3R = 4150, 4880
     st_ce = create_station(m, "Redirect Campus", "Sta_Campus_Entry", gxy(X3R, Y3R, 0, -0.42))
     cr_cw = m.Modules.Create("BasicProcess", "Create", *gxy(X3R, Y3R, 0, 0.22))
     cr_cw.SetData("Name", "Campus Walk"); cr_cw.SetData("Entity Type", "Campus User")
     cr_cw.SetData("Interarrival Type", "Random (Expo)"); cr_cw.SetData("Value", str(walk_mean_min))
     cr_cw.SetData("Units", "Minutes"); cr_cw.SetData("Batch Size", walk_disc)
-    asg_cw = create_assign(m, "Register Pedestrian", [("attr", "Attr_ArriveTime", "TNOW"), ("attr", "Attr_EntityKind", "2"), ("attr", "Attr_IsBike", "0"), ("attr", "Attr_CampusSec", expr_campus), ("attr", "Attr_Prio", "1"), ("pic", "Picture.WG_Walk")], gxy(X3R, Y3R, 1.25, -0.1))
+    def campus_attrs(is_bike):
+        items = [("attr", "Attr_ArriveTime", "TNOW"), ("attr", "Attr_EntityKind", "2"),
+                 ("attr", "Attr_IsBike", str(int(is_bike))), ("attr", "Attr_CampusSec", expr_campus),
+                 ("attr", "Attr_Prio", "1")]
+        if add_animation:
+            items.append(("pic", "Picture.WG_Bike" if is_bike else "Picture.WG_Walk"))
+        return items
+
+    asg_cw = create_assign(m, "Register Pedestrian", campus_attrs(False), gxy(X3R, Y3R, 1.25, -0.1))
 
     cr_cb = m.Modules.Create("BasicProcess", "Create", *gxy(X3R, Y3R, 0, 0.92))
     cr_cb.SetData("Name", "Campus Bike"); cr_cb.SetData("Entity Type", "Campus User")
     cr_cb.SetData("Interarrival Type", "Random (Expo)"); cr_cb.SetData("Value", str(bike_mean_min))
     cr_cb.SetData("Units", "Minutes"); cr_cb.SetData("Batch Size", bike_disc)
-    asg_cb = create_assign(m, "Register Cyclist", [("attr", "Attr_ArriveTime", "TNOW"), ("attr", "Attr_EntityKind", "2"), ("attr", "Attr_IsBike", "1"), ("attr", "Attr_CampusSec", expr_campus), ("attr", "Attr_Prio", "1"), ("pic", "Picture.WG_Bike")], gxy(X3R, Y3R, 1.25, 0.72))
+    asg_cb = create_assign(m, "Register Cyclist", campus_attrs(True), gxy(X3R, Y3R, 1.25, 0.72))
 
     dec_cg = create_decide(
         m, "Choose Campus Gate",
@@ -817,314 +837,27 @@ def build_master_model(
     connect(m, cr_ph, proc_ph); connect(m, proc_ph, dp_ph)
 
     # =========================================================================
-    # 4. 雅致低饱和建筑总平图 2D 舞台 + 极简高对比 KPI 大屏 + 5 热键视图
+    # 4. 原生动画、队长仪表盘和流程图
     # =========================================================================
     if add_animation:
         try:
-            # 4a. 顶层轻盈分区框 + 底部 3 个子模型清晰用途注释 + 4B 皮卡丘拍照流
+            # 流程图与动画使用同一组队列和站点。
             draw_light_zone(m, 140, 160, 11850, 1580, rgb(67, 56, 202), "1 · VISITOR ARRIVALS  /  SINGLE FIFO LINE  /  WAIT AT QUEUE HEAD")
             draw_light_zone(m, 140, 1740, 11850, 4120, rgb(29, 78, 216), "2 · GATE CHOICE  /  ID CHECK  /  REJECTION OR RETRY")
             draw_light_zone(m, 140, 4280, 3820, 5820, rgb(21, 128, 61), "3A · LEFT WIDE GATE")
             draw_light_zone(m, 3960, 4280, 11850, 5820, rgb(109, 40, 217), "3B · SOUTH ARCH CAMPUS & NON-PREEMPTIVE PRIORITY TIDAL GATE")
             draw_light_zone(m, 140, 5960, 8480, 7040, rgb(71, 85, 105), "4A · DOUBLE-CLICKABLE SUPPORTING SUBMODELS")
-            draw_light_zone(m, 8620, 5960, 11850, 7040, rgb(2, 132, 199), "4B · NORTH PHOTO QUEUE (PIKACHU)")
+            draw_light_zone(m, 8620, 5960, 11850, 7040, rgb(2, 132, 199), "4B · NORTH PHOTO QUEUE")
 
             draw_text(m, 520, 6770, "Overflow beyond 45 in line", size=64, bold=False, color=rgb(71, 85, 105))
             draw_text(m, 3300, 6770, "4-track exits & Visitor/Campus KPIs", size=64, bold=False, color=rgb(71, 85, 105))
             draw_text(m, 6080, 6770, "Shared access controller", size=64, bold=False, color=rgb(71, 85, 105))
 
-            # 4b. 顶部雅致清华紫细栏主标题 + 金边场景徽章 + 5 热键提示
-            draw_box(m, 10, -3610, 10810, -3250, rgb(88, 28, 135), rgb(74, 4, 78), lw=2)
-            draw_text(m, 120, -3450, "TSINGHUA UNIVERSITY WEST GATE · SIMULATION", size=92, bold=True, color=rgb(255, 255, 255))
-            draw_text(m, 120, -3300, "Hotkeys:  [1] 2D Stage   |   [2] KPI Dashboard   |   [3] Combined   |   [4] Flowchart   |   [5] Core Gates Zoom", size=50, bold=False, color=rgb(233, 213, 255))
-            draw_box(m, 7720, -3560, 10710, -3300, rgb(59, 7, 100), rgb(250, 204, 21), lw=2)
-            draw_text(m, 7920, -3378, scenario_badge, size=82, bold=True, color=rgb(253, 224, 71))
-
-            # =================================================================
-            # 4c. 左半区: 雅致低饱和建筑总平图 2D 舞台 (X = 10..5640, Y = -3180..-180)
-            # 无抢眼红绿灯、低饱和暖石+鼠尾草绿+浅灰建筑线、清华路并行双道对齐!
-            # =================================================================
-            draw_box(m, 10, -3180, 5640, -180, rgb(247, 245, 240), rgb(148, 163, 184), lw=2)
-
-            # 底部中关村北大街 (柔和深灰沥青 + 雅致白虚线)
-            draw_box(m, 25, -385, 5625, -195, rgb(100, 116, 139), rgb(71, 85, 105), lw=1)
-            for dx in range(120, 5520, 320):
-                draw_line(m, dx, -290, dx + 150, -290, rgb(226, 232, 240), lw=2)
-            draw_box(m, 1740, -342, 3860, -234, rgb(100, 116, 139), rgb(100, 116, 139), lw=1)
-            draw_text(m, 1820, -264, "ZHONGGUANCUN NORTH ST.  (WEST · OUTSIDE)", size=48, bold=True, color=rgb(248, 250, 252))
-
-            # 上排校内: 淡鼠尾草北绿地 | 清华路双并行主干道 | 蓝棚出闸(左直行+右S弯)
-            draw_box(m, 25, -3165, 1690, -2140, rgb(237, 245, 239), rgb(187, 218, 198), lw=1)
-            draw_text(m, 155, -2215, "NORTH LAWN · INSIDE CAMPUS", size=46, bold=True, color=rgb(74, 124, 89))
-            # 柔和叠影树冠 (低饱和双层树影, 不再是突兀纯绿圆球!)
-            for tx, ty, sz in [(200, -3040, 220), (760, -3050, 200), (1280, -3010, 210), (460, -2680, 230), (1080, -2620, 195)]:
-                draw_ellipse(m, tx + 18, ty + 18, tx + sz + 18, ty + sz + 18, rgb(209, 231, 215), rgb(209, 231, 215), lw=1)
-                draw_ellipse(m, tx, ty, tx + sz, ty + sz, rgb(167, 215, 180), rgb(116, 178, 135), lw=1)
-
-            # 清华路主干道 (左道对齐固定师生道 X=2842, 右道对齐潮汐道 X=3360, 中间清晰虚线分道!)
-            draw_box(m, 1730, -3165, 3640, -2140, rgb(235, 238, 242), rgb(186, 196, 209), lw=1)
-            for dy in range(-3080, -2200, 200):
-                draw_line(m, 3100, dy, 3100, dy + 95, rgb(255, 255, 255), lw=2)
-            draw_text(m, 1810, -2965, "TSINGHUA ROAD ^", size=54, bold=True, color=rgb(71, 85, 105))
-            draw_text(m, 1810, -2855, "Dual Parallel Entry Lanes", size=40, bold=False, color=rgb(100, 116, 139))
-            draw_text(m, 2660, -2200, "Fix Lane ^", size=36, bold=True, color=rgb(109, 40, 217))
-            draw_text(m, 3190, -2200, "Shared Lane ^", size=36, bold=True, color=rgb(180, 83, 9))
-
-            # 蓝棚出闸通道 (左直行 + 右 S 形铁马弯道)
-            draw_box(m, 3680, -3165, 5625, -2140, rgb(244, 246, 249), rgb(186, 196, 209), lw=1)
-            draw_text(m, 3860, -3060, "POST-GATE VISITOR EXIT (EAST · INSIDE)", size=44, bold=True, color=rgb(71, 85, 105))
-            draw_box(m, 3705, -2995, 4325, -2155, rgb(240, 250, 244), rgb(134, 207, 162), lw=2)
-            for dy in range(-2920, -2200, 190):
-                draw_line(m, 4015, dy, 4015, dy + 90, rgb(187, 232, 204), lw=2)
-            draw_text(m, 3775, -2710, "STRAIGHT ^", size=44, bold=True, color=rgb(21, 128, 61))
-            draw_text(m, 3765, -2610, "(Panda / Wide)", size=36, bold=False, color=rgb(22, 163, 74))
-
-            draw_box(m, 4355, -2995, 5605, -2155, rgb(253, 250, 241), rgb(186, 196, 209), lw=1)
-            draw_text(m, 4520, -2925, "SERPENTINE EXIT (ID) ^", size=42, bold=True, color=rgb(71, 85, 105))
-            draw_line(m, 4370, -2888, 4370, -2165, rgb(100, 116, 139), lw=2)
-            draw_line(m, 5590, -2888, 5590, -2165, rgb(100, 116, 139), lw=2)
-            for by in (-2760, -2490, -2240):
-                draw_line(m, 4370, by, 5260, by, rgb(100, 116, 139), lw=2)
-            for by in (-2625, -2365):
-                draw_line(m, 5590, by, 4700, by, rgb(100, 116, 139), lw=2)
-
-            # 中排连贯西门建筑带 (细顶彩条 + 低饱和建筑底色, 告别厚黑标题框 & 告别大红绿灯!)
-            # 1. 北门洞 (统一出校)
-            draw_box(m, 25, -2090, 1085, -1150, rgb(250, 251, 252), rgb(203, 213, 225), lw=1)
-            draw_box(m, 25, -2090, 1085, -2045, rgb(148, 163, 184), rgb(148, 163, 184), lw=1)
-            draw_text(m, 75, -1945, "1. NORTH ARCH · EXIT", size=44, bold=True, color=rgb(71, 85, 105))
-            draw_box(m, 90, -1870, 1020, -1205, rgb(255, 255, 255), rgb(203, 213, 225), lw=1)
-            draw_box(m, 90, -1255, 1020, -1205, rgb(253, 224, 71), rgb(234, 179, 8), lw=1)
-            draw_text(m, 235, -1580, "EXIT TENT", size=58, bold=True, color=rgb(100, 116, 139))
-            draw_text(m, 185, -1445, "v Unified Out v", size=44, bold=False, color=rgb(148, 163, 184))
-
-            # 2. 中门洞 (清华西门正立面地标 + 打卡区)
-            draw_box(m, 1120, -2090, 2520, -1150, rgb(253, 251, 245), rgb(214, 198, 168), lw=2)
-            draw_box(m, 1120, -2090, 2520, -2045, rgb(161, 112, 58), rgb(161, 112, 58), lw=1)
-            draw_text(m, 1185, -1945, "2. CENTER ARCH · WEST GATE", size=46, bold=True, color=rgb(120, 72, 24))
-            draw_box(m, 1405, -1890, 2235, -1405, rgb(255, 254, 250), rgb(214, 198, 168), lw=1)
-            emblem_src = os.path.join(MODEL_DIR, "assets", "icons_bmp_arena", "icon_tsinghua_westgate.bmp")
-            if os.path.exists(emblem_src):
-                im = Image.open(emblem_src).convert("RGB").resize((180, 180), Image.LANCZOS)
-                buf = io.BytesIO()
-                im.save(buf, "BMP")
-                m.ActiveView.Selection.DeselectAll()
-                m.ActiveView.ZoomRegion(1000, -2150, 2600, -1100)
-                for _attempt in range(3):
-                    try:
-                        win32clipboard.OpenClipboard()
-                        win32clipboard.EmptyClipboard()
-                        win32clipboard.SetClipboardData(win32clipboard.CF_DIB, buf.getvalue()[14:])
-                        win32clipboard.CloseClipboard()
-                        break
-                    except Exception:
-                        time.sleep(0.25)
-                time.sleep(0.35)
-                m.ActiveView.Paste(1560, -1880)
-                sel = m.ActiveView.Selection
-                if sel.Count >= 1:
-                    pic_sh = sel.Item(1)
-                    pic_sh.Resize(5, 2080 - pic_sh.Right, -1420 - pic_sh.Bottom)
-                    sel.DeselectAll()
-            draw_box(m, 1190, -1380, 2450, -1185, rgb(240, 249, 255), rgb(147, 197, 253), lw=1)
-            draw_text(m, 1435, -1250, "P  ·  PHOTO CHECK-IN SPOT", size=48, bold=True, color=rgb(2, 132, 199))
-
-            # 3. 南门洞 (淡丁香紫建筑底色 + 简洁闸机门柱, 彻底去掉刺眼大红绿灯!)
-            draw_box(m, 2560, -2090, 3640, -1150, rgb(248, 245, 252), rgb(196, 181, 253), lw=2)
-            draw_box(m, 2560, -2090, 3640, -2045, rgb(126, 34, 206), rgb(126, 34, 206), lw=1)
-            draw_text(m, 2610, -1945, "3. SOUTH ARCH · CAMPUS", size=44, bold=True, color=rgb(88, 28, 135))
-            # 固定师生道 (左列)
-            draw_box(m, 2595, -1890, 3090, -1180, rgb(255, 255, 255), rgb(196, 181, 253), lw=1)
-            draw_box(m, 2700, -1855, 2985, -1815, rgb(126, 34, 206), rgb(107, 33, 168), lw=1)
-            q_cf = m.Queues.Create(2842, -1660, 2842, -1290, 1)
-            q_cf.Identifier = "Campus Fixed Turnstile.Queue"
-            draw_text(m, 2655, -1210, "Dedicated", size=40, bold=True, color=rgb(107, 33, 168))
-            # 潮汐共享道 (右列)
-            draw_box(m, 3115, -1890, 3605, -1180, rgb(255, 251, 245), rgb(251, 191, 36), lw=1)
-            draw_box(m, 3215, -1855, 3505, -1815, rgb(217, 119, 6), rgb(180, 83, 9), lw=1)
-            q_ct = m.Queues.Create(3360, -1660, 3360, -1290, 1)
-            q_ct.Identifier = "Tidal Shared Turnstile.Queue"
-            draw_text(m, 3150, -1210, "Shared Gate", size=40, bold=True, color=rgb(180, 83, 9))
-
-            # 4. 南侧蓝棚 (低饱和雾霾蓝建筑棚顶 + 简洁 3 闸机通道, 彻底去掉刺眼大红绿灯!)
-            draw_box(m, 3680, -2090, 5625, -1150, rgb(239, 246, 255), rgb(147, 197, 253), lw=2)
-            draw_box(m, 3680, -2090, 5625, -2045, rgb(37, 99, 235), rgb(37, 99, 235), lw=1)
-            draw_text(m, 3760, -1945, "4. SOUTH BLUE SHED · 3 VISITOR GATES", size=46, bold=True, color=rgb(30, 64, 175))
-            vgate_specs = [
-                (3705, 4325, rgb(243, 252, 246), rgb(134, 207, 162), rgb(22, 163, 74),  "Left Wide", "(Assisted)", "Left Wide Gate.Queue",     rgb(21, 128, 61)),
-                (4355, 4970, rgb(255, 255, 255), rgb(147, 197, 253), rgb(37, 99, 235),  "Mid ID",    "(ID check)", "Mid ID Turnstile.Queue",   rgb(29, 78, 216)),
-                (5000, 5605, rgb(250, 252, 255), rgb(191, 219, 254), rgb(96, 165, 250), "Right ID",  "(ID check)",    "Right ID Turnstile.Queue", rgb(59, 130, 246)),
-            ]
-            for gx1, gx2, gfill, gline, gbar, glbl1, glbl2, gqname, gtxtc in vgate_specs:
-                draw_box(m, gx1, -1890, gx2, -1180, gfill, gline, lw=1)
-                cx = (gx1 + gx2) // 2
-                draw_box(m, cx - 150, -1855, cx + 150, -1815, gbar, gbar, lw=1)
-                qq_a = m.Queues.Create(cx, -1660, cx, -1330, 1)
-                qq_a.Identifier = gqname
-                draw_text(m, gx1 + 68, -1255, glbl1, size=42, bold=True, color=gtxtc)
-                draw_text(m, gx1 + 58, -1196, glbl2, size=34, bold=False, color=gtxtc)
-
-            # 门柱上的短条表示当下忙闲，右侧仪表盘单列累计利用率。
-            for x, res in [(2842, "Campus_Fixed"), (3360, "Campus_Tidal"),
-                           (4015, "Gate_Left"), (4662, "Gate_Mid"), (5302, "Gate_Right")]:
-                m.StatusLevels.Create(x-150, -1810, x+150, -1730, f"NR(Res_{res})", 0, 2, 0, 1,
-                                      rgb(226, 232, 240), rgb(203, 213, 225), rgb(37, 99, 235))
-            # 下排门外广场 (柔和细线分区, 零刺眼红绿灯!)
-            # 下左: 北侧拍照打卡区 (皮卡丘排队打卡!)
-            draw_box(m, 25, -1105, 2520, -415, rgb(245, 250, 254), rgb(186, 220, 245), lw=1)
-            draw_box(m, 25, -1105, 2520, -1068, rgb(56, 189, 248), rgb(56, 189, 248), lw=1)
-            draw_text(m, 75, -985, "NORTH PHOTO QUEUE -> CENTER ARCH (P)", size=44, bold=True, color=rgb(3, 105, 161))
-            draw_box(m, 65, -935, 1480, -455, rgb(255, 255, 255), rgb(186, 220, 245), lw=1)
-            draw_text(m, 95, -880, "<- TAIL (North)    Pikachu Photo Queue ->   HEAD ->", size=34, bold=False, color=rgb(71, 85, 105))
-            q_photo = m.Queues.Create(1425, -670, 120, -670, 1)
-            q_photo.Identifier = "North Photo Queue.Queue"
-            draw_text(m, 105, -478, "Measured Stay: WEIB(7.99, 3.81)s | Isolated Stream 9", size=34, bold=False, color=rgb(100, 116, 139))
-            draw_ellipse(m, 1550, -905, 2090, -525, rgb(224, 242, 254), rgb(125, 211, 252), lw=1)
-            draw_ellipse(m, 1650, -840, 1990, -590, rgb(240, 249, 255), rgb(56, 189, 248), lw=1)
-            draw_text(m, 1780, -700, "P", size=82, bold=True, color=rgb(2, 132, 199))
-            draw_text(m, 1705, -622, "PHOTO SPOT", size=32, bold=True, color=rgb(3, 105, 161))
-            draw_text(m, 2155, -720, "^ Face Gate", size=36, bold=False, color=rgb(100, 116, 139))
-
-            # 下中: 师生直行入口 + 清晰角色图例
-            draw_box(m, 2560, -1105, 3640, -415, rgb(250, 248, 253), rgb(216, 180, 254), lw=1)
-            draw_box(m, 2560, -1105, 3640, -1068, rgb(147, 51, 234), rgb(147, 51, 234), lw=1)
-            draw_text(m, 2625, -985, "CAMPUS DIRECT ENTRY ^", size=44, bold=True, color=rgb(107, 33, 168))
-            draw_box(m, 2595, -935, 3605, -735, rgb(255, 255, 255), rgb(216, 180, 254), lw=1)
-            draw_text(m, 2675, -855, "^ Walk & Bike Direct ^", size=42, bold=True, color=rgb(107, 33, 168))
-            draw_text(m, 2690, -775, "(To South Arch Gates)", size=36, bold=False, color=rgb(148, 163, 184))
-            draw_box(m, 2595, -705, 3605, -435, rgb(255, 255, 255), rgb(203, 213, 225), lw=1)
-            draw_text(m, 2630, -640, "Blue Pack = Normal | Purple = Campus", size=34, bold=False, color=rgb(51, 65, 85))
-            draw_text(m, 2630, -555, "Panda = Stroller/Luggage (Left Wide)", size=34, bold=True, color=rgb(21, 128, 61))
-            draw_text(m, 2630, -470, "Yellow = Redirect / Photo", size=34, bold=True, color=rgb(180, 83, 9))
-
-            # 实体动画只呈现前段，另显示实际总人数。
-            draw_box(m, 3680, -1105, 4335, -415, rgb(255, 252, 245), rgb(253, 211, 130), lw=1)
-            draw_box(m, 3680, -1105, 4335, -1068, rgb(217, 119, 6), rgb(217, 119, 6), lw=1)
-            draw_text(m, 3725, -985, "LIVE LINE SIZE", size=40, bold=True, color=rgb(180, 83, 9))
-            draw_box(m, 3705, -935, 4310, -435, rgb(255, 255, 255), rgb(253, 211, 130), lw=1)
-            m.StatusVariables.Create(3730, -905, 4280, -670, sidewalk, "###0", False,
-                                     rgb(253, 211, 130), rgb(255, 255, 255), rgb(180, 83, 9), "Arial")
-            m.StatusLevels.Create(3730, -630, 4280, -545, sidewalk, 0, 2, 0, 400,
-                                  rgb(254, 243, 199), rgb(253, 211, 130), rgb(217, 119, 6))
-            draw_box(m, 3725, -510, 4290, -445, rgb(254, 243, 199), rgb(245, 158, 11), lw=1)
-            draw_text(m, 3755, -464, "People waiting", size=34, bold=True, color=rgb(180, 83, 9))
-
-            # 下右右: 南侧人行道一字直排队列
-            draw_box(m, 4365, -1105, 5625, -415, rgb(248, 250, 254), rgb(147, 197, 253), lw=1)
-            draw_box(m, 4365, -1105, 5625, -1068, rgb(37, 99, 235), rgb(37, 99, 235), lw=1)
-            draw_text(m, 4415, -985, "SOUTH SIDEWALK · STRAIGHT QUEUE", size=40, bold=True, color=rgb(30, 64, 175))
-            draw_box(m, 4395, -935, 5595, -545, rgb(255, 255, 255), rgb(147, 197, 253), lw=1)
-            draw_text(m, 4430, -880, "<- HEAD                         TAIL ->", size=36, bold=True, color=rgb(37, 99, 235))
-            q_snake = m.Queues.Create(4515, -670, 5545, -670, 1)
-            q_snake.Identifier = "South Snake Queue.Queue"
-            draw_text(m, 4445, -468, "Front section shown  |  Total at left", size=34, bold=False, color=rgb(71, 85, 105))
-
-            # 7 条精准对齐动画路径 (4 出闸含清华路并行双道 + 3 跨区步行转场!)
-            st_coords = {
-                "Sta_CampFix_Exit": (2842, -2170),
-                "Sta_CampFix_Top":  (2842, -3110),
-                "Sta_Tidal_Exit":   (3360, -2170),
-                "Sta_Tidal_Top":    (3360, -3110),
-                "Sta_Left_Exit":    (4015, -2175),
-                "Sta_Left_Top":     (4015, -2945),
-                "Sta_MR_Exit":      (5425, -2175),
-                "Sta_MR_Top":       (5425, -2825),
-                "Sta_Shed_Split":   (4660, -1180),
-                "Sta_Tidal_Gate":   (3360, -1210),
-                "Sta_Left_Wide":    (4015, -1210),
-                "Sta_Campus_Entry": (2842, -1045),
-            }
-            st_objs = {}
-            for sname, (sx, sy) in st_coords.items():
-                so = m.Stations.Create(sx, sy)
-                so.Identifier = sname
-                st_objs[sname] = so
-            # 1) 清华路左车道 (固定师生道直出)
-            style_shape(m, m.Routes.Create(st_objs["Sta_CampFix_Exit"], st_objs["Sta_CampFix_Top"], False, False).shape, line_col=rgb(126, 34, 206), lw=2)
-            # 2) 清华路右车道 (潮汐共享道直出)
-            style_shape(m, m.Routes.Create(st_objs["Sta_Tidal_Exit"], st_objs["Sta_Tidal_Top"], False, False).shape, line_col=rgb(217, 119, 6), lw=2)
-            # 3) 翡翠绿无障碍直行道 (推车熊猫)
-            style_shape(m, m.Routes.Create(st_objs["Sta_Left_Exit"], st_objs["Sta_Left_Top"], False, False).shape, line_col=rgb(22, 163, 74), lw=2)
-            # 4) 中/右刷证道 10 顶点交错铁马 S 形弯道
-            serp_xs = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_I4, [5425, 4535, 4535, 5425, 5425, 4535, 4535, 5425])
-            serp_ys = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_I4, [-2302, -2302, -2428, -2428, -2558, -2558, -2692, -2692])
-            style_shape(m, m.Routes.Create(st_objs["Sta_MR_Exit"], st_objs["Sta_MR_Top"], False, False, serp_xs, serp_ys).shape, line_col=rgb(59, 130, 246), lw=2)
-            # 5-7) 跨区转场步行路径
-            style_shape(m, m.Routes.Create(st_objs["Sta_Shed_Split"], st_objs["Sta_Tidal_Gate"], False, False).shape, line_col=rgb(234, 88, 12), lw=2)
-            style_shape(m, m.Routes.Create(st_objs["Sta_Shed_Split"], st_objs["Sta_Left_Wide"], False, False).shape, line_col=rgb(22, 163, 74), lw=2)
-            style_shape(m, m.Routes.Create(st_objs["Sta_Shed_Split"], st_objs["Sta_Campus_Entry"], False, False).shape, line_col=rgb(147, 51, 234), lw=2)
-
-            # =================================================================
-            # 4d. 右半区: 极简高对比核心 KPI 决策大屏 ([2], X = 5740..10810, Y = -3180..-180)
-            # 3 秒直击帕累托核心: 状态栏 -> 4 大核心 KPI 卡 -> 2 张大精品图 -> 轻量底栏!
-            # =================================================================
-            draw_box(m, 5740, -3180, 10810, -180, rgb(248, 250, 252), rgb(148, 163, 184), lw=2)
-            draw_box(m, 5740, -3180, 10810, -3015, rgb(30, 41, 59), rgb(30, 41, 59), lw=1)
-            draw_text(m, 5860, -3062, "WEST GATE  /  QUEUES AND ACCESS", size=58, bold=True, color=rgb(255, 255, 255))
-
-            # 第 1 行: 精简状态栏 (时钟 | 潮汐开关 | 当前队长 — 仅此一处!)
-            clk = m.StatusClocks.Create(5840, -2955, 7220, -2580, True, True, 60, 13, 2, 32, rgb(30, 58, 138), rgb(30, 58, 138), rgb(253, 224, 71))
-            clk.UseTitle = True; clk.TitleText = "Clock (13:02:32 - 14:30)"
-
-            lv_tidal = m.StatusLevels.Create(7340, -2955, 8920, -2580, "Var_TidalOpen", 0, 2, 0, 1, rgb(226, 232, 240), rgb(148, 163, 184), rgb(234, 88, 12))
-            lv_tidal.UseTitle = True; lv_tidal.TitleText = "Visitor Sharing (OFF / ON)"
-
-            sv_q = m.StatusVariables.Create(9040, -2955, 10710, -2580, "Var_Upstream_Q + NQ(South Snake Queue.Queue)", "###0", False, rgb(220, 38, 38), rgb(255, 255, 255), rgb(220, 38, 38), "Arial")
-            sv_q.UseTitle = True; sv_q.TitleText = "Live Sidewalk Queue (People)"
-
-            # 第 2 行: C 位 4 大帕累托核心决策 KPI 卡 (超大号高对比, 首次把师生等待 & >30s 风险放上 C 位!)
-            draw_text(m, 5840, -2495, "CUMULATIVE AVERAGES  /  WAIT EXCLUDES SERVICE", size=44, bold=True, color=rgb(71, 85, 105))
-            hero_cards = [
-                (5840, 7000, "TAVG(Tally_Vis_TotalWait)",          "##0.00", "Sidewalk Wait (min)", rgb(29, 78, 216)),
-                (7080, 8240, "TAVG(Tally_Stroller_Wait)",          "##0.00", "Stroller Wait (min)", rgb(21, 128, 61)),
-                (8320, 9480, "TAVG(Tally_Campus_WaitSec)",         "##0.0",  "Campus Wait (sec)",  rgb(107, 33, 168)),
-                (9560, 10710, "TAVG(Tally_Campus_Over30s) * 100",  "##0.0",  "Campus >30s (%)",    rgb(217, 119, 6)),
-            ]
-            for x1, x2, expr, fmt, title, col in hero_cards:
-                draw_box(m, x1, -2455, x2, -2415, col, col, lw=1)
-                sv = m.StatusVariables.Create(x1, -2415, x2, -1985, expr, fmt, False, rgb(203, 213, 225), rgb(255, 255, 255), col, "Arial")
-                sv.UseTitle = True; sv.TitleText = title
-
-            # 第 3 行: 仅 2 张精品大图 (彻底砍掉重复利用率折线图和重复队长条, 留白通透!)
-            # 仅在共享政策下画出开启和关闭的真实阈值。
-            plt1 = m.StatusPlots.Create(5840, -1895, 8540, -680, 90, True, True, 1, 0, rgb(255, 255, 255), rgb(148, 163, 184), rgb(248, 250, 252))
-            plt1.UseTitle = True; plt1.TitlePercentHeight = 12
-            plt1.TitleText = "Line size  /  Open (orange)  /  Close (green)"
-            plt1.AddExpression("Var_Upstream_Q + NQ(South Snake Queue.Queue)", 0, 420, 240, False, rgb(29, 78, 216))
-            plt1.AddExpression("Ctrl_TidalOpen * Ctrl_BorrowMode", 0, 420, 240, False, rgb(234, 88, 12))
-
-            plt1.AddExpression("Ctrl_TidalClose * Ctrl_BorrowMode", 0, 420, 240, False, rgb(22, 163, 74))
-            # 右大图: 5 台闸机利用率均衡对比条 (大间距、高可读性, 一眼看穿中忙右空!)
-            draw_box(m, 8640, -1895, 10710, -680, rgb(255, 255, 255), rgb(148, 163, 184), lw=1)
-            draw_box(m, 8640, -1895, 10710, -1745, rgb(51, 65, 85), rgb(51, 65, 85), lw=1)
-            draw_text(m, 8740, -1792, "5-GATE UTILIZATION BALANCE (%)", size=48, bold=True, color=rgb(255, 255, 255))
-            for by, blbl, bexpr, bcol in [
-                (-1665, "Mid ID",     "DAVG(Res_Gate_Mid.Utilization) * 100",       rgb(29, 78, 216)),
-                (-1465, "Right ID",   "DAVG(Res_Gate_Right.Utilization) * 100",     rgb(56, 189, 248)),
-                (-1265, "Left Wide",  "DAVG(Res_Gate_Left.Utilization) * 100",      rgb(22, 163, 74)),
-                (-1065, "Camp Fix",   "DAVG(Res_Campus_Fixed.Utilization) * 100",   rgb(126, 34, 206)),
-                (-865,  "Shared", "DAVG(Res_Campus_Tidal.Utilization) * 100",   rgb(234, 88, 12)),
-            ]:
-                draw_text(m, 8700, by + 90, blbl, size=48, bold=True, color=rgb(51, 65, 85))
-                m.StatusLevels.Create(9340, by, 10630, by + 110, bexpr, 0, 2, 0, 100, rgb(241, 245, 249), rgb(148, 163, 184), bcol)
-
-            # 第 4 行: 轻量运营吞吐底栏 (不抢核心 KPI 风头)
-            for x1, x2, expr, title, col in [
-                (5840, 7000, "Var_Vis_Passed",    "Visitors Entered",   rgb(51, 65, 85)),
-                (7080, 8240, "Var_Campus_Passed", "Campus Entered",     rgb(107, 33, 168)),
-                (8320, 9480, "Var_Vis_Rejected",  "Diverted / Reject",  rgb(180, 83, 9)),
-                (9560, 10710, "Var_Vis_UsedTidal", "Sent to Shared", rgb(234, 88, 12)),
-            ]:
-                sv = m.StatusVariables.Create(x1, -595, x2, -240, expr, "####0", False, rgb(203, 213, 225), rgb(255, 255, 255), col, "Arial")
-                sv.UseTitle = True; sv.TitleText = title
-
-            # 4e. 5 个快捷键 NamedViews (新增 [5] 核心闸机/潮汐 60%+ 大字特写!)
-            m.NamedViews.Create("WestGate_2D_Stage",   "1", 0, -3650, 5670, -140)
-            m.NamedViews.Create("KPI_Dashboard",       "2", 5710, -3650, 10850, -140)
-            m.NamedViews.Create("Stage_and_Dashboard", "3", 0, -3650, 10850, -140)
-            m.NamedViews.Create("Flowchart_Overview",  "4", 40, 100, 11960, 7120)
-            m.NamedViews.Create("Core_Gates_Zoom",     "5", 120, 1720, 11880, 5860)
+            import arena_animation
+            arena_animation.create(m, draw_text, draw_line, style_shape)
         except Exception as e:
+            m.QuietMode = True
+            m.Close()
             raise RuntimeError("Animation build failed") from e
 
     # 在 Process 配置和画面建立之后再声明只读控制变量，避免创建空白模板
@@ -1144,123 +877,120 @@ def build_master_model(
 
     print(f"  Built model: TopModules={m.Modules.Count}, Submodels={m.Submodels.Count}, DemoLimitsExceeded={m.AreDemoLimitsExceeded}")
     if m.AreDemoLimitsExceeded:
-        raise RuntimeError(f"Student Edition limits exceeded! Modules={m.Modules.Count}")
+        count = m.Modules.Count
+        m.Close()
+        raise RuntimeError(f"Student Edition limits exceeded! Modules={count}")
 
-    try:
-        m.ActiveView.ZoomRegion(0, -3650, 10850, -140)
-    except Exception:
-        m.ActiveView.ZoomAll()
+    if add_animation:
+        arena_animation.overview(m)
     m.SaveAs(save_path)
     return m
 
 
-def verify_model_on_disk(app, fp, leave_open=False):
-    m2 = app.Models.Open(fp)
-    m2.QuietMode = True
-    m2.DisableReportDatabase = True
-    m2.DisplayDefaultReport = 0
-    m2.BatchMode = True
-    m2.Go(1)
-    st = m2.State
-    if st != 12:
-        err_p = fp.replace(".doe", ".err")
-        msg = open(err_p, "r", encoding="latin1", errors="ignore").read()[:1200] if os.path.exists(err_p) else ""
-        m2.End(); m2.Close()
-        raise RuntimeError(f"{os.path.basename(fp)} failed verify: State={st}\n{msg}")
-    sim = m2.SIMAN
-    vis_w = sim.TallyAverage(sim.SymbolNumber("Tally_Vis_TotalWait"))
-    st_w = sim.TallyAverage(sim.SymbolNumber("Tally_Stroller_Wait"))
-    camp_w = sim.TallyAverage(sim.SymbolNumber("Tally_Campus_WaitSec"))
-    mid_u = sim.DStatAverage(sim.SymbolNumber("Res_Gate_Mid.Utilization")) * 100.0
-    right_u = sim.DStatAverage(sim.SymbolNumber("Res_Gate_Right.Utilization")) * 100.0
-    tidal_u = sim.DStatAverage(sim.SymbolNumber("Res_Campus_Tidal.Utilization")) * 100.0
-    print(
-        f"  [PASS State=12] {os.path.basename(fp):28s} | VisWait={vis_w:4.2f}m | Stroller={st_w:4.2f}m | "
-        f"CampWait={camp_w:4.1f}s | Mid={mid_u:4.1f}% | Right={right_u:4.1f}% | SharedGateUtil={tidal_u:4.1f}%"
-    )
-    m2.End()
-    m2.BatchMode = False
-    if m2.AreDemoLimitsExceeded:
-        m2.Close()
-        raise RuntimeError(f"{os.path.basename(fp)} exceeded Student Edition limits AFTER Run->End!")
-    try:
-        m2.ActiveView.ZoomRegion(0, -3650, 10850, -140)
-    except Exception:
-        m2.ActiveView.ZoomAll()
-    m2.SaveAs(fp)
-    if m2.AreDemoLimitsExceeded:
-        raise RuntimeError("Student limit exceeded after saving")
-    print(f"    -> Post-Save Check: TopModules={m2.Modules.Count}, DemoLimitsExceeded={m2.AreDemoLimitsExceeded}")
-    if leave_open:
-        m2.Activate()
-    else:
-        m2.Close()
-
-
-def derive_combined_from_baseline(app, base_fp, opt_fp, overrides, badge, leave_open=False):
-    shutil.copy2(base_fp, opt_fp)
-    m = app.Models.Open(opt_fp)
+def verify_model_on_disk(app, fp, expected):
+    """检查实际保存的控制变量、动画对象、运行结果和学生版限制。"""
+    import arena_animation
+    m = app.Models.Open(str(fp))
     m.QuietMode = True
-    m.DisableReportDatabase = True
-    m.DisplayDefaultReport = 0
-    scen_stem = os.path.splitext(os.path.basename(opt_fp))[0]
-    vals = dict(overrides)
-    updated = set()
-    for i in range(1, m.Modules.Count + 1):
-        md = m.Modules.Item(i)
-        try:
-            nm = md.Data("Name")
-            if nm == "Out_Vis_Wait_Avg":
-                md.SetData("DOutputFile", f"{scen_stem}_vis_wait.dat")
-            elif nm == "Out_Campus_Wait_Avg":
-                md.SetData("DOutputFile", f"{scen_stem}_campus_wait.dat")
-            elif nm in vals:
-                md.SetData("Initial Value(1)", str(vals[nm]))
-                updated.add(nm)
-        except Exception:
-            pass
-    if updated != set(vals):
-        raise RuntimeError(f"Missing S4 controls: {set(vals) - updated}")
-    # 覆盖更新右上角金边徽章
-    draw_box(m, 7720, -3560, 10710, -3300, rgb(59, 7, 100), rgb(250, 204, 21), lw=2)
-    draw_text(m, 7920, -3378, badge, size=82, bold=True, color=rgb(253, 224, 71))
-    m.BatchMode = False
     try:
-        m.ActiveView.ZoomRegion(0, -3650, 10850, -140)
-    except Exception:
-        m.ActiveView.ZoomAll()
-    m.SaveAs(opt_fp)
-    m.Close()
-    verify_model_on_disk(app, opt_fp, leave_open=leave_open)
+        m.DisableReportDatabase = True
+        m.DisplayDefaultReport = 0
+        m.BatchMode = True
+        for name, val in expected.items():
+            idx = m.Modules.FindByData("Name", name)
+            if idx <= 0 or float(m.Modules.Item(idx).Data("Initial Value(1)")) != val:
+                raise ValueError(f"Unexpected {name} in {fp.name}")
+        if (m.NamedViews.Count, m.Stations.Count, m.Routes.Count, m.StatusPlots.Count) != (5, 15, 15, 2):
+            raise ValueError(f"Missing animation objects in {fp.name}")
+        m.Go(1)
+        if m.State != 12:
+            err = fp.with_suffix(".err")
+            msg = err.read_text(encoding="latin1")[:1200] if err.exists() else ""
+            raise RuntimeError(f"{fp.name} failed: State={m.State}\n{msg}")
+        sim = m.SIMAN
+        stat = lambda name: sim.TallyAverage(sim.SymbolNumber(name))
+        count = lambda name: int(sim.VariableValue(sim.SymbolNumber(name), 0, 0))
+        rejected = count("Var_Vis_Rejected")
+        transferred = count("Var_Vis_Redirected")
+        if not 0 <= transferred <= rejected:
+            raise RuntimeError("Invalid counts at the side gate")
+        print(f"  [PASS State=12] {fp.name} | Visitor={stat('Tally_Vis_TotalWait'):.4f} min | "
+              f"Campus={stat('Tally_Campus_WaitSec'):.4f} s | Routed to campus={transferred}/{rejected}")
+        m.End()
+        m.BatchMode = False
+        if m.AreDemoLimitsExceeded:
+            raise RuntimeError("Student limit exceeded after running")
+        app.Visible = True
+        app.Show(4)  # SW_SHOWNOACTIVATE: batch mode can leave a minimized drawing canvas.
+        arena_animation.overview(m)
+        m.SaveAs(str(fp))
+        if m.AreDemoLimitsExceeded:
+            raise RuntimeError("Student limit exceeded after saving")
+        print(f"  Post-save: modules={m.Modules.Count}, demo limits exceeded={m.AreDemoLimitsExceeded}")
+    finally:
+        if m.State not in (0, 2):
+            m.End()
+        m.QuietMode = True
+        m.Close()
+
+
+def derive_combined_from_baseline(app, base_fp, opt_fp):
+    """复制已验证的 S0，只替换场景标注、三个策略的参数和输出文件名。"""
+    import arena_animation
+    shutil.copyfile(base_fp, opt_fp)
+    arena_animation.switch_to_s4(opt_fp)
+    m = app.Models.Open(str(opt_fp))
+    m.QuietMode = True
+    try:
+        m.DisableReportDatabase = True
+        m.DisplayDefaultReport = 0
+        m.BatchMode = False
+        def module(name):
+            idx = m.Modules.FindByData("Name", name)
+            if idx <= 0:
+                raise KeyError(name)
+            return m.Modules.Item(idx)
+        for key, val in COMBINED.items():
+            module(key).SetData("Initial Value(1)", str(val))
+        for name, suffix in [("Out_Vis_Wait_Avg", "vis_wait"), ("Out_Campus_Wait_Avg", "campus_wait")]:
+            module(name).SetData("DOutputFile", f"{opt_fp.stem}_{suffix}.dat")
+        arena_animation.overview(m)
+        m.SaveAs(str(opt_fp))
+    finally:
+        m.QuietMode = True
+        m.Close()
 
 
 def main():
-    t0 = time.time()
+    start = time.time()
     app = win32com.client.gencache.EnsureDispatch("Arena.Application")
     app.Visible = True
-    base_fp = os.path.join(MODEL_DIR, "WestGate_S0_Baseline.doe")
-    opt_fp = os.path.join(MODEL_DIR, "WestGate_S4_Combined.doe")
-
-    print("[1/2] Building & verifying WestGate_S0_Baseline.doe (BASELINE · S0) ...")
-    m = build_master_model(
-        app, base_fp,
-        ctrl_overrides={},
-        demand_scale=1.0, n_reps=1, add_animation=True,
-        scenario_badge="BASELINE · S0",
-    )
-    m.BatchMode = False
-    m.SaveAs(base_fp)
-    m.Close()
-    verify_model_on_disk(app, base_fp, leave_open=False)
-
-    print("[2/2] Deriving & verifying WestGate_S4_Combined.doe (COMBINED · S4) ...")
-    derive_combined_from_baseline(
-        app, base_fp, opt_fp,
-        overrides=COMBINED,
-        badge="COMBINED · S4",
-        leave_open=False,
-    )
-    print(f"Both official Arena models (Baseline + Combined S4) built & verified cleanly in {time.time() - t0:.1f}s!")
+    work = Path(MODEL_DIR) / "_tmp_build"
+    work.mkdir(exist_ok=True)
+    base = work / "WestGate_S0_Baseline.doe"
+    combined = work / "WestGate_S4_Combined.doe"
+    for i in range(1, app.Models.Count + 1):
+        doc = app.Models.Item(i)
+        if doc.Name in (base.name, combined.name) or doc.State != 0:
+            raise RuntimeError(f"Close {doc.Name} before rebuilding.")
+    app.Show(4)
+    print("[1/2] Building S0")
+    m = build_master_model(app, str(base))
+    try:
+        m.BatchMode = False
+        m.SaveAs(str(base))
+    finally:
+        m.QuietMode = True
+        m.Close()
+    fixed = {"Ctrl_RedirectShare": REDIRECT_SHARE}
+    verify_model_on_disk(app, base, {**fixed, "Ctrl_ReminderGain": 0, "Ctrl_MidTie": .7,
+                                     "Ctrl_MidLonger": .2, "Ctrl_BorrowMode": 0})
+    print("[2/2] Building S4")
+    derive_combined_from_baseline(app, base, combined)
+    verify_model_on_disk(app, combined, {**fixed, **COMBINED})
+    for fp in (base, combined):
+        shutil.copyfile(fp, Path(MODEL_DIR) / fp.name)
+    print(f"Both models verified in {time.time()-start:.1f} s")
 
 
 if __name__ == "__main__":

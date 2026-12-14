@@ -1,0 +1,159 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0;display:flex;gap:104px;background:white}svg{display:block;width:1600px;height:900px;flex:none}</style><body><script>
+// Static geometry only. Arena supplies travellers, queues, values and plots.
+const s=location.hash==='#S4'?4:0
+const name=s===4?'Combined':'Baseline'
+const each=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('')
+let seed=417
+const rand=()=>((seed=seed*16807%2147483647)/2147483647), pick=a=>a[Math.floor(rand()*a.length)]
+const timeOf=x=>two(13+Math.floor(x/3600))+':'+two(Math.floor(x/60)%60)+':'+two(x%60)
+const serif="Baskerville Old Face, Georgia, serif",sans="Segoe UI, Arial, sans-serif",mono="Consolas,monospace",DIN='Bahnschrift,Arial,sans-serif'
+function txt(x,y,a,z=20,f='#172a32',w=500,align='start',font=sans,ls=0){return `<text x="${x}" y="${y}" fill="${f}" font-size="${z}" font-family="${font}" font-weight="${w}" text-anchor="${align}" letter-spacing="${ls}">${a}</text>`}
+const box=(x,y,w,h,f,r=0,extra='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}" ${extra}/>`
+const path=(d,f='none',stroke='none',sw=1,extra='')=>`<path d="${d}" fill="${f}" stroke="${stroke}" stroke-width="${sw}" ${extra}/>`
+const line=(d,f,w=1,extra='')=>path(d,'none',f,w,extra)
+const poly=(pts,f,extra='')=>`<polygon points="${pts}" fill="${f}" ${extra}/>`
+const dot=(x,y,r,f,extra='')=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" ${extra}/>`
+const ellipse=(x,y,a,b,f)=>`<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}" fill="${f}"/>`
+const move=(x,y,b,k=1,extra='')=>`<g transform="translate(${x} ${y}) scale(${k})" ${extra}>${b}</g>`
+const use=(id,x,y,k=1)=>move(x,y,`<use href="#${id}"/>`,k)
+const def=(id,body)=>`<g id="${id}">${body}</g>`
+const grad=(id,a,b,alpha=1,alpha2=1)=>`<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${a}" stop-opacity="${alpha}"/><stop offset="1" stop-color="${b}" stop-opacity="${alpha2}"/></linearGradient>`
+const dots=(id,g,f,r=1)=>`<pattern id="${id}" width="${g}" height="${g}" patternUnits="userSpaceOnUse">${dot(g/2,g/2,r,f)}</pattern>`
+const hatch=(id,w,col,deg=45)=>`<pattern id="${id}" width="${w}" height="${w}" patternUnits="userSpaceOnUse" patternTransform="rotate(${deg})">${box(0,0,1,w,col)}</pattern>`
+const svg=(bg,b,defs='')=>`<svg viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="West Gate · S${s} ${name}" style="background:${bg}"><defs>${defs}</defs>${b}</svg>`
+function mark(x,y,col,k=1){
+ return move(x,y,line('M0 27V12H9V6H12V3H27V6H30V12H39V27M5 27V17H9V27M14 27V11H25V27M30 27V17H34V27M-2 27H41M8 12V8M31 12V8M10 7H29',col,1.9)+box(18.5,-1,2,4,col),k)
+}
+function plan(){
+ seed=417
+ const paper='#fcfcf9',paving='#f0efea',ink='#183a39',teal='#007d70',rust='#c36532',muted='#60746e',hair='#c5d0c9',wall='#87938c',white='#fff',pale='#d3e2d1'
+ const label=(x,y,z,col=muted,a='start')=>txt(x,y,z,16,col,650,a,sans,2)
+ const type=(x,y,z,col=ink,a='middle')=>txt(x,y,z,21,col,600,a)
+ const stamp=(x,y,z,w,f=ink,bg=paper)=>move(x,y,box(-w/2,-21,w,39,bg,3)+type(0,5,z,f))
+ let defs=grad('wash',pale,'#a4c0a4')+dots('grass',10,'#75997444',.9)+hatch('brick',6,'#a3a19577')+
+  '<pattern id="site" width="40" height="40" patternUnits="userSpaceOnUse">'+line('M0 40V0H40','#d9d8ce',1.2)+'</pattern>'+
+  '<clipPath id="mapclip">'+box(0,0,1140,900,'white')+'</clipPath>'
+ defs+=each(4,i=>{
+  const color=['#acc5a3','#c2d5b1','#abc6b0','#c4cca2'][i]
+  let points=each(42,j=>{let a=j*Math.PI/21,r=31+rand()*7;return (j?'L':'M')+(Math.cos(a)*r)+' '+(Math.sin(a)*r)})
+  return def('bush'+i,dot(6,9,35,'#35502c20')+path(points+'Z',color,'#8ca68a',1)+dot(0,0,29,'url(#grass)')+
+  each(8,j=>{let a=j*Math.PI/4+.2;return line(`M0 0L${22*Math.cos(a)} ${22*Math.sin(a)}l${6*Math.cos(a+.7)} ${6*Math.sin(a+.7)}`,'#526f5145',1.1)})+
+  dot(0,0,4,'#536b53')+dot(-1,-1,2,'#fff9da'))
+ })
+ function lawn(x,y,w,h,r=12){return box(x,y,w,h,pale,r,'stroke="#b9c9b9" stroke-width="3"')+box(x+4,y+4,w-8,h-8,'url(#grass)',r)}
+ const tree=(x,y,k=1)=>use('bush'+Math.floor(rand()*4),x,y,k)
+
+ let b=box(0,0,1600,900,paving)+box(0,0,1600,900,'url(#site)')+
+ lawn(242,-38,530,363,36)+lawn(798,-70,68,376,22)+
+ lawn(1093,-22,491,121,22)+lawn(226,529,253,103,22)+
+ box(876,-65,211,412,'#fbfaf4',12,'stroke="#d1cfc6" stroke-width="2"')+
+ line('M980 0V342','#d8d6c9',2,'stroke-dasharray="28 17"')+
+ each(3,i=>each(5,j=>tree(319+j*92+rand()*36,40+i*103+rand()*38,.99+rand()*.44)))+
+ each(4,i=>tree(826,37+i*70,.8))+
+ each(6,i=>tree(1139+i*79,28+rand()*27,.8+rand()*.4))+
+ each(2,i=>tree(355+69*i,572,1.1))+
+
+ stamp(594,282,'Inside campus',176)+
+ move(383,73,dot(0,0,44,paper)+path('M-31 0L23 -11L9 0Z',ink)+path('M-31 0L23 11L9 0Z','#abb7af')+txt(0,-15,'N',15,ink,700,'middle'))
+ const F=(x,y,w)=>box(x+4,y+6,w,48,'#30432619')+box(x,y,w,48,'#d9d7cd',0,'stroke="#929489" stroke-width="2"')+box(x+5,y+6,w-10,36,'url(#brick)')+each(2,i=>box(x+i*(w-19),y-4,19,56,'#e4e3d9',2,'stroke="#7c8379" stroke-width="2"'))
+ const dash='stroke-dasharray="9 10" stroke-linecap="round"'
+ b+=F(302,414,48)+F(482,414,66)+F(767,414,79)+F(1088,414,32)+F(1545,414,63)+
+  box(348,373,136,132,'#e4e4db',9)+line('M416 327V516','#8d9a91',3,dash)+move(416,521,path('M0 12L-9 -9L0 -5L9 -9Z','#8d9a91'))+
+  stamp(416,375,'Exit',82)+stamp(654,359,'West Gate',149)+
+  box(552,411,210,62,'#513e2118')+box(549,405,209,60,'#f5efe0',2,'stroke="#d7c9ab" stroke-width="2"')+
+  each(4,i=>move([551,594,688,731][i],403,box(0,0,27,67,'#dbd0b3',1,'stroke="#a79470" stroke-width="1.6"')+box(5,5,17,57,'#eee9db',1,'stroke="#a79470"')))+
+  each(4,i=>line(`M626 ${403+i*18}H669`,'#ccc1a5',1.2))+
+  stamp(653,539,'Photo spot',143)+
+  dot(652,696,83,'none','stroke="#ad9e7f" stroke-dasharray="5 6" stroke-width="2"')+dot(652,696,64,'#e2d9c6')+
+  dot(652,696,46,paper)+line('M652 642v18M652 732v18M598 696h18M688 696h18','#b6a98c',2)+
+  move(631,681,mark(0,0,'#92764b',1.1))+
+  stamp(442,769,'Photo queue',164)+line('M353 711H560M353 675H560','#d0c9b7',1.8)+
+  line('M515 686l10 8 -10 8','#b4a584',2.5)
+ b+=box(855,376,228,120,'#eadcd0',10)+box(1124,376,414,120,'#d4e7de',10)+
+  stamp(978,337,'Campus',143,paper,rust)+stamp(1323,337,'Visitors',155,paper,teal)
+ const lanes=[918,1030,1176,1323,1470]
+ const arrow=(x,y,f)=>move(x,y,path('M0 -12L-9 9L0 5L9 9Z',f))
+ b+=each(5,i=>{
+   let x=lanes[i],f=i<2?rust:teal
+   return each(2,j=>move(x-46+76*j,391,box(4,6,16,88,'#342e1e20',3)+box(0,0,16,88,white,3,'stroke="#526358" stroke-width="1.6"')+box(2,67,12,12,f)))+
+    stamp(x,517,['Fixed',s===4?'Shared':'Lane 2','Wide','Middle','Right'][i],[83,89,95,99,92][i],f)+
+    arrow(x,558,f)+
+    ((i<3)?arrow(x,132,f):'')
+  })
+ b+=stamp(976,66,'Tsinghua Rd.',166)+
+  line('M1240 124V285','#b0b6aa',2.4)+
+  each(4,i=>{let l=i%2?1240:1292,y=157+i*33
+    return line(`M${l} ${y}h235`,'#868f84',3.1)+each(2,j=>dot(l+j*235,y,3.7,'#747e75'))})+
+  arrow(1545,115,teal)+
+  line('M1278 714H1568M1278 769H1568','#a7b2a7',2.3)+
+  each(2,j=>each(6,i=>dot(1278+i*58,714+j*55,4,'#888f83')))+
+  stamp(1424,683,'Single visitor queue',248,teal)+
+  txt(1424,803,'Front section shown',18,muted,500,'middle')+
+  txt(965,707,'Walk &amp; bike',17,'#93512c',600,'end')+
+  line('M974 703V663Q974 638 950 624Q918 608 918 576M974 663Q974 638 998 624Q1030 608 1030 576',rust,3.5,'stroke-linecap="round" stroke-dasharray="6 9" opacity=".74"')+
+  line('M1271 741H1262Q1239 741 1239 718V671',teal,5,'stroke-linecap="round"')+
+  arrow(1239,666,teal)+
+  line('M1239 647 C1226 614 1176 615 1176 576 M1239 647 C1247 605 1323 623 1323 576 M1239 647 C1290 609 1470 650 1470 576',teal,3.5,'stroke-linecap="round" stroke-dasharray="6 9" opacity=".75"')+
+  line('M1135 724H1094Q1058 724 1039 701Q1021 679 992 679',rust,2.8,'stroke-linecap="round" stroke-dasharray="6 9" opacity=".74"')+
+  move(988,679,path('M-10 0L8 -7.5L4.5 0L8 7.5Z',rust))+
+  box(1094,651,92,58,'#edddd6',8)+
+  line('M1076 682H1108M1172 682H1209','#91998e',3)+
+  each(2,j=>move(1100+j*67,656,box(3,4,13,48,'#29222120',3)+box(0,0,13,48,'#fffcf8',3,'stroke="#865f55" stroke-width="1.6"')+box(2,5,9,9,'#9f4745',1)))+
+  line('M1140 612V653','#9b4242',3.5,'stroke-linecap="round" stroke-dasharray="6 9" opacity=".78"')+
+  line('M1140 660V759','#9b4242',5,'stroke-linecap="round"')+
+  move(1140,762,path('M0 12L-11 -10L0 -6L11 -10Z','#9b4242'))+
+  txt(1030,753,'Host booking only',17,'#93512c',600,'middle')+
+  move(1140,799,box(-66,-18,132,33,paper,3)+txt(0,5,'Entry denied',18,'#923b3b',600,'middle'))+
+  box(300,826,1300,74,'#d3d8d2')+line('M315 860H692M1222 860H1600',white,4,'stroke-dasharray="36 22"')+
+  label(958,866,'ZHONGGUANCUN NORTH ST.',ink,'middle')
+ b+=box(0,0,310,900,paper)+line('M309 0V900',hair,2)+
+  mark(31,42,teal,.79)+txt(75,62,'TSINGHUA UNIVERSITY',15,teal,700,'start',sans,.7)+
+  txt(27,135,'West Gate',49,ink,650,'start',sans,-2)+
+  txt(32,181,'S'+s+'   /   '+name,23,muted,550)+
+  line('M32 218H276M32 485H276M32 690H276',hair,1.4)+
+  label(32,267,'VISITORS IN LINE',teal)+
+  dot(38,537,6,teal)+txt(57,544,'Avg. visitor wait',21,ink,550)+txt(240,598,'min',23,muted,500,'end')+
+  dot(38,627,6,rust)+txt(57,634,'Avg. campus wait',21,ink,550)+txt(240,677,'sec',23,muted,500,'end')+
+  label(32,744,'SIMULATION TIME')+
+  txt(32,866,'1  Map    /    2  History    /    5  Gates',15,muted,600)
+ return svg(paper,b,defs)
+}
+
+
+function poster(){
+ const purple='#56217c',lilac='#d8b9f0',ivory='#fcfbf7',light='#f3e8fd',ink='#271732',muted='#73687d',red='#ec562b'
+ const label=(x,y,z,col=muted,a='start')=>txt(x,y,z,18,col,600,a,sans,1.5)
+ const G='Georgia,serif'
+ let b=box(0,0,495,900,purple)+label(57,74,'TSINGHUA UNIVERSITY',light)+
+ line('M57 104H439',lilac,1.5)+txt(46,259,'West',150,ivory,400,'start',serif,-7)+txt(48,391,'Gate',150,ivory,400,'start',serif,-7)+
+ txt(59,441,'Visitor access study',32,lilac,400,'start',G)+
+ txt(57,837,`S${s}   /   ${name}`,29,light,500)+line('M57 778H439',lilac,1.5)
+ function arch(){
+  const L=(d,w=1.6,f=lilac)=>line(d,f,w)
+  const R=(x,y,w,h,fill='none')=>box(x,y,w,h,fill,0,'stroke="#d9bcef" stroke-width="1.3"')
+  const side=R(-105,-114,83,114,'url(#print)')+R(-101,-134,76,20,purple)+R(-104,-140,82,6)+
+  R(-110,-110,92,6,purple)+R(-81,-100,40,100,purple)+L('M-79 0V-96H-43V0M-107 -119H-21M-109 -143H-14M-92 -143V-153H-82V-144')+
+  R(-105,-28,24,25,purple)+R(-39,-28,14,25,purple)+R(-110,-5,30,5,purple)
+  let body=L('M-256 0H256M-256 5H256M-256 11H256M-256 22H256M-256 34H256',1)+move(-105,0,side)+move(105,0,'<g transform="scale(-1 1)">'+side+'</g>')+
+  R(-113,-185,226,41,purple)+R(-91,-181,182,30,'url(#print)')+R(-65,-182,130,33,purple)+
+  txt(3,-157,'清華大學',22,light,400,'middle','STKaiti,KaiTi',5)+
+  L('M-121 -187H121M-123 -191H123M-112 -195H112M-107 -199H107M-90 -203H90M-80 -207H80M-74 -211H74M-67 -215H67M-63 -219H63M-51 -219V-222H51V-219M-116 -140H116M-118 -136H118M-113 -132H113',2.4)+
+  L('M-119 -188H119M-10 -224H10M0 -224V-263',1.2)+dot(0,-263,2,lilac)+
+  each(2,i=>move(i?60:-109,0,R(0,-132,49,132,'url(#print)')+R(5,-129,39,94,purple)+R(9,-121,31,82)+R(12,-117,25,74)+R(-3,-31,55,31,purple)+R(-5,-11,59,11)+L('M-7 -4H56M-7 -14H56M-6 -27H55M-3 -126H52',2)))+
+  L('M-55 0V-127H55V0M-52 0V-124H52V0')
+  return body
+ }
+ b+=move(247,721,arch(),.946)
+
+ b+=txt(56,874,s===4?'Reminder, guidance and sharing':'Current admission policy',18,lilac,450)+label(566,74,'VISITORS IN LINE',purple)+label(949,74,'VISITORS ADMITTED',muted)+
+ label(1536,74,'SIMULATION TIME',muted,'end')+
+ line('M569 232H1535M569 675H1535M1051 724V842','#c6bfcc',1.6)+
+ label(569,286,'QUEUE LENGTH  /  PEOPLE',purple)+
+ txt(1533,286,'Elapsed minutes',22,muted,500,'end')+
+ label(570,743,'AVG. VISITOR WAIT',purple)+label(1110,743,'AVG. CAMPUS WAIT',purple)+
+ txt(861,829,'min',31,purple,400,'start',G)+txt(1398,829,'sec',31,purple,400,'start',G)
+ return svg(ivory,b,hatch('print',4,'#e2c3ff80'))
+}
+
+document.body.insertAdjacentHTML('afterbegin',plan()+poster())
+</script></body>

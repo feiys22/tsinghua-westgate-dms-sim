@@ -68,6 +68,13 @@ def main():
     main_ids = ["S0_Baseline", "S1_Reminder", "S2_Guidance", "S3_Sharing", "S4_Combined"]
     base = results[main_ids[0]]
     n = base["replications"]
+    rates = ["S0_Baseline", "Sens_Redirect30", "S4_Combined", "Sens_Redirect30_S4"]
+    default = float(base["redirect_share"])
+    high = float(results["Sens_Redirect30"]["redirect_share"])
+    if any(float(results[k]["redirect_share"]) != default for k in main_ids):
+        raise ValueError("Main experiments must use the same rerouting probability")
+    if high <= default or float(results[rates[-1]]["redirect_share"]) != high:
+        raise ValueError("Check the high-rerouting scenarios")
 
     def values(key, ids=main_ids):
         return [float(results[k][key]) for k in ids]
@@ -151,7 +158,7 @@ def main():
     save(fig, "fig5_observation_checks.png")
 
     fig, axes = panel("02    五种方案  |  游客排队与师生通行",
-        f"各方案使用相同的周日到达记录，每组 {n} 次重复，误差线为均值的 95% t 置信区间。提醒假设正常刷证耗时缩短 10%。")
+        f"各方案回放相同的周日到达记录，游客口劝离者中设 {default:.0%} 转入师生队列。每组 {n} 次重复，误差线为均值的 95% t 置信区间。")
     for a, metric, unit, title in zip(axes, ["vis", "campus"], ["min", "sec"],
                                       ["人行道平均等待（分钟）", "师生平均等待（秒）"]):
         bars(a, title, values(f"{metric}_wait_avg_{unit}"), NAMES, COLORS,
@@ -182,6 +189,26 @@ def main():
     bars(b, "14:30 仍在人行道排队的人数", values("remaining_sidewalk", stress),
          ["S0 常规", "S4 常规", "S0 ×1.3", "S4 ×1.3"], [NAVY, TEAL, NAVY, TEAL], decimals=1)
     save(fig, "fig4_sensitivity_and_stress.png")
+
+    fig, axes = panel("06    师生预约转道  |  提高转入比例对师生通行的影响",
+        f"仅在游客口被拒绝的人中分流。{default:.0%} 为时间戳试算，{high:.0%} 为敏感性情景。每组 {n} 次重复，师生直接到达率保持不变。",
+        (1, 1, 1))
+    for ax, field, label, decimals in [
+        (axes[0], "vis_redirected", "每轮转往师生入口（人）", 1),
+        (axes[1], "campus_wait_avg_sec", "师生平均等待（秒）", 2),
+        (axes[2], "campus_over30s_pct", "师生等待超过 30 秒（%）", 2),
+    ]:
+        means = values(field, rates)
+        for i, rate in enumerate([default, high]):
+            bars_at = np.arange(2) + (i - .5) * .39
+            rects = ax.bar(bars_at, means[i::2], width=.35, color=[TEAL, RUST][i],
+                           label=f"转入 {rate:.0%}")
+            ax.bar_label(rects, fmt=f"%.{decimals}f", padding=4, fontsize=11)
+        ax.set_xticks([0, 1], ["S0 现状", "S4 组合"])
+        ax.set_title(label, fontsize=13)
+        ax.set_ylim(0, max(means) * 1.35)
+        ax.legend(frameon=False, loc="upper left", ncol=2, fontsize=10)
+    save(fig, "fig6_campus_rerouting.png")
 
 
 if __name__ == "__main__":

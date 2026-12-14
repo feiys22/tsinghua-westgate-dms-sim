@@ -1,4 +1,4 @@
-"""可选复核。以 16 个队长快照计算误差，默认只检查已保存结果。
+"""复核确定分段参数时的历史实验（转入比例 0%），不重选正式参数。
 
 传 --rerun 用 Arena 重做候选试验。不会改正式模型或正式实验文件。
 """
@@ -59,8 +59,8 @@ def compare_wait_inputs(runner, replay_folder, replay_name):
                     role="calibration" if int(r["sample_idx"])<=2 else "check") for r in timers]
     for field, folder, name in [
         ("replay_only_sec", replay_folder, replay_name),
-        ("refit_only_sec", DATA/"_tmp_exp_run", "Schedule_S0"),
-        ("replay_and_refit_sec", DATA/"_tmp_exp_run", "S0_Baseline"),
+        ("refit_only_sec", replay_folder, "Cal_Schedule0"),
+        ("replay_and_refit_sec", replay_folder, "Cal_Trial6"),
     ]:
         entry, head = [[runner.expand_counter(s) for s in runner.read_dstat(folder/(name+suffix),N)]
                        for suffix in ("_joins.dat", "_heads.dat")]
@@ -89,11 +89,15 @@ def simulate(params):
     first = None
     for idx, (_, a, b, stop) in enumerate(trials(params)):
         name = f"Cal_Trial{idx}"
-        controls = {"Ctrl_Recovery": a, "Ctrl_LateFactor": b, "Ctrl_EndRecovery": stop}
+        controls = {"Ctrl_Recovery": a, "Ctrl_LateFactor": b, "Ctrl_EndRecovery": stop,
+                    "Ctrl_RedirectShare": 0}
         _, q = runner.run_one_scenario(app, builder, name, controls, n_reps=N, template=first)
         first = first or str(TMP/(name+".doe"))
         print(name, a, b, stop, flush=True)
         yield q
+    # 不混入 04 输出的 10% 转入实验。第六号候选是 13:31 切换的历史定稿。
+    runner.run_one_scenario(app, builder, "Cal_Schedule0", {"Ctrl_RedirectShare": 0},
+                            n_reps=N, replay=False)
     compare_wait_inputs(runner, TMP, "Cal_Trial0")
 
 

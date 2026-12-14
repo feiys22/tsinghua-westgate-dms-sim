@@ -1,245 +1,187 @@
-# -*- coding: utf-8 -*-
-"""
-清华西门周末入校排队系统仿真 · 多重复统计提取(SQLite .db)与高质量可视化图表生成脚本
-输出目录: report/figures/（基于仓库根目录自动解析）
-"""
-
+"""依据 04 的同一批结果作图，校准和政策评价分开显示。"""
 import csv
 import json
 import os
-import sqlite3
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "processed_data"
+FIG = ROOT / "report" / "figures"
+os.environ.setdefault("MPLCONFIGDIR", str(ROOT / "_tmp_mpl"))
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROC_DIR = os.path.join(BASE_DIR, "processed_data")
-MODEL_DIR = os.path.join(BASE_DIR, "arena_model")
-FIG_DIR = os.path.join(BASE_DIR, "report", "figures")
-os.makedirs(FIG_DIR, exist_ok=True)
+plt.rcParams.update({
+    "font.sans-serif": ["Microsoft YaHei", "SimHei", "DejaVu Sans"],
+    "axes.unicode_minus": False,
+    "axes.spines.top": False, "axes.spines.right": False,
+    "axes.spines.left": False, "axes.spines.bottom": False,
+    "axes.axisbelow": True, "axes.titlelocation": "left",
+    "axes.titleweight": "bold", "axes.titlepad": 14,
+    "axes.labelcolor": "#334155", "text.color": "#132b42",
+    "xtick.color": "#334155", "ytick.color": "#334155",
+    "xtick.major.size": 0, "ytick.major.size": 0,
+})
+NAVY, BLUE, TEAL, RUST, GREY = "#19344d", "#3167b3", "#007970", "#be5429", "#75879c"
+NAMES = ["S0 现状", "S1 提醒", "S2 引导", "S3 共享", "S4 组合"]
+COLORS = [NAVY, BLUE, "#6f62a6", "#be6d24", TEAL]
 
-# 配置中文字体
-plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
-plt.rcParams["axes.unicode_minus"] = False
+
+def rows(file):
+    with (DATA / file).open(encoding="utf-8-sig") as source:
+        return list(csv.DictReader(source))
 
 
-def load_csv(path):
-    with open(path, "r", encoding="utf-8-sig") as f:
-        return list(csv.DictReader(f))
+def panel(title, note, ratios=(1, 1)):
+    fig, ax = plt.subplots(1, len(ratios), figsize=(14, 5.7), gridspec_kw={"width_ratios": ratios})
+    fig.subplots_adjust(left=.055, right=.98, bottom=.20, top=.74, wspace=.24)
+    fig.text(.04, .90, title, fontsize=18, weight="bold")
+    fig.text(.04, .055, note, fontsize=10, color="#475569")
+    for a in ax:
+        a.grid(axis="y", color="#e4ebf1")
+    return fig, ax
+
+
+def bars(ax, title, data, names, colors, decimals=2, error=None):
+    ax.set_title(title)
+    x = np.arange(len(data))
+    ax.bar(x, data, color=colors, width=.63, yerr=error, capsize=4,
+           error_kw={"ecolor": NAVY, "elinewidth": 1.3})
+    ax.set_xticks(x, names)
+    high = max(data) * 1.25 or 1
+    ax.set_ylim(0, high)
+    for i, v in enumerate(data):
+        ax.text(i, v + (error[i] if error else 0) + high*.025,
+                f"{v:.{decimals}f}", ha="center", weight="bold", fontsize=10)
+
+
+def save(fig, filename):
+    fig.savefig(FIG / filename, dpi=165, facecolor="white")
+    plt.close(fig)
 
 
 def main():
-    val_q = load_csv(os.path.join(PROC_DIR, "validation_queue_trajectory.csv"))
-    val_w = load_csv(os.path.join(PROC_DIR, "validation_wait_samples.csv"))
-    sc_path = os.path.join(PROC_DIR, "arena_multi_rep_results.csv")
-    if not os.path.exists(sc_path):
-        sc_path = os.path.join(PROC_DIR, "arena_scenarios_preview.csv")
-    sc_rows = load_csv(sc_path)
-    with open(os.path.join(PROC_DIR, "arena_q_trajectories.json"), "r", encoding="utf-8") as f:
-        q_traj = json.load(f)
+    FIG.mkdir(parents=True, exist_ok=True)
+    results = {row["scenario"]: row for row in rows("arena_multi_rep_results.csv")}
+    main_ids = ["S0_Baseline", "S1_Reminder", "S2_Guidance", "S3_Sharing", "S4_Combined"]
+    base = results[main_ids[0]]
+    n = base["replications"]
 
-    # ---------------------------------------------------------
-    # 图 1: 模型验证图 (实测 18 次队长快照 vs Arena Baseline 仿真曲线)
-    # ---------------------------------------------------------
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5.2), dpi=180, gridspec_kw={"width_ratios": [1.55, 1.0]})
+    def values(key, ids=main_ids):
+        return [float(results[k][key]) for k in ids]
 
-    obs_t = [float(r["sim_min"]) for r in val_q]
-    obs_q = [float(r["observed_queue"]) for r in val_q]
-    sim_t = [i * 5.0 for i in range(19)]
+    q = json.loads((DATA / "arena_q_trajectories.json").read_text(encoding="utf8"))
+    snapshots = rows("validation_queue_trajectory.csv")
+    checks = rows("wait_validation_comparison.csv")
+    if len(checks) != 14 or [x["role"] for x in checks[:2]] != ["calibration"]*2:
+        raise ValueError("Expected the two initial timers and twelve check timers")
+    snapshots = [r for r in snapshots if float(r["sim_min"]) <= 90]
+    previous = rows("baseline_reference_20261213.csv")
+    old_q = {r["time"]:float(r["previous_S0"]) for r in previous if r["metric"]=="queue_people"}
+    old_w = {r["time"]:float(r["previous_S0"]) for r in previous if r["metric"]=="wait_min"}
+    old_series = [old_q[r["clock_hms"]] for r in snapshots[1:]]
+    old_mae = np.mean([abs(v-int(r["observed_queue"])) for v,r in zip(old_series,snapshots[1:])])
+    fig, (a,b,c) = panel("01    西门现场对照  |  队长与游客从入队到队首的等待时间",
+        f"首点 266 人用于初始化。其余 16 个时点队长平均绝对误差从 {old_mae:.2f} 人降到 {float(base['queue_mae']):.2f} 人。现场每次跟踪 1 人，模拟取该时刻前后各 30 秒入队者的均值。", (1.85,1,1))
+    fig.subplots_adjust(wspace=.19,top=.71)
+    a.set_title("人行道队长（人）", fontsize=13)
+    x = [float(r["sim_min"]) for r in snapshots]
+    y = [int(r["observed_queue"]) for r in snapshots]
+    with (DATA / "queue_validation_comparison.csv").open("w", encoding="utf-8-sig", newline="") as target:
+        writer = csv.writer(target)
+        writer.writerow(["clock_hms", "observed_people", "earlier_export", "flat", "no_burst", "calibrated_S0", "S0_minus_observed", "previous_S0", "schedule_S0"])
+        for i, r in enumerate(snapshots[1:]):
+            actual = int(r["observed_queue"])
+            model = q["S0_Baseline"][i]
+            writer.writerow([r["clock_hms"], actual, r["earlier_export_queue"],
+                             q["Cal_100"][i], q["Cal_NoBurst"][i], model, round(model-actual, 1), old_series[i], q["Schedule_S0"][i]])
 
-    ax1.plot(obs_t, obs_q, "o-", color="#1e293b", linewidth=2.2, markersize=6, label="周日实测队长快照 (18次)", zorder=5)
-    if "S0_Baseline" in q_traj:
-        ax1.plot(sim_t, q_traj["S0_Baseline"], "s--", color="#2563eb", linewidth=2.2, markersize=5, label="Arena 现状仿真 (S0 Baseline)")
-    if "S1_PreScreen" in q_traj:
-        ax1.plot(sim_t, q_traj["S1_PreScreen"], "^-", color="#0ea5e9", linewidth=1.9, markersize=4.8, alpha=0.88, label="方案1 源头预筛 (S1 Pre-Screen)")
-    if "S4_Combined_Optimal" in q_traj:
-        ax1.plot(sim_t, q_traj["S4_Combined_Optimal"], "d-", color="#16a34a", linewidth=2.1, markersize=4.8, alpha=0.92, label="方案4 组合优化 (源头预筛 + 动态潮汐)")
+    a.plot(x, y, color=NAVY, lw=1.6)
+    a.scatter(x[:6], y[:6], edgecolor=NAVY, facecolor="white", s=45, lw=1.6,
+              label="长队估数", zorder=4)
+    a.scatter(x[6:], y[6:], color=NAVY, s=32, label="短队计数", zorder=4)
+    a.plot(x[1:], old_series, "--", color=GREY, lw=1.8, label="上版 S0")
+    a.plot(x[1:], q["S0_Baseline"], "o-", color=TEAL, lw=2.3, ms=4, label="新版 S0")
+    ticks = range(0, 91, 15)
+    a.set_xticks(list(ticks), [f"{13+t//60}:{t%60:02}" for t in ticks], fontsize=9)
+    a.set_ylim(0, 310)
+    a.legend(frameon=False, loc="upper right", fontsize=9)
+    for ax, subset, factor, ceiling, title in [
+        (b, checks[:2], 1, 24, "参与校准的两次等待（分钟）"),
+        (c, checks[2:4], 60, 350, "消散阶段的两次等待（秒）"),
+    ]:
+        ax.set_title(title, fontsize=12)
+        for i,(label, color, vals) in enumerate([
+            ("现场计时", NAVY, [float(r["observed_sec"])/60 for r in subset]),
+            ("上版 S0", "#98a7b8", [old_w[r["entry"]] for r in subset]),
+            ("新版 S0", TEAL, [float(r["matched_mean_min"]) for r in subset]),
+        ]):
+            rect = ax.bar(np.arange(2)+.26*(i-1), np.array(vals)*factor, width=.235, label=label, color=color)
+            ax.bar_label(rect, fmt="%.1f", padding=4, fontsize=9)
+        ax.set_xticks([0,1], [r["entry"] for r in subset], fontsize=10)
+        ax.set_ylim(0, ceiling)
+        ax.set_xlabel("入队时刻", labelpad=6, fontsize=9)
+    b.legend(frameon=False, loc="lower left", bbox_to_anchor=(-.03,1.15), ncol=3, fontsize=10)
+    save(fig, "fig1_validation_queue_and_wait.png")
 
-    ax1.axvspan(22.5, 33.0, color="#fef3c7", alpha=0.45, label="实测集中劝离窗 (13:22-13:33)")
-    ax1.set_title("图1a · 周日下午西门蛇形总队长：实测 vs Arena 仿真验证", fontsize=12, fontweight="bold")
-    ax1.set_xlabel("仿真时间 (分钟，0 = 13:00，90 = 14:30)", fontsize=10)
-    ax1.set_ylabel("蛇形队列总人数 (人)", fontsize=10)
-    ax1.set_xlim(0, 92)
-    ax1.set_ylim(-5, 310)
-    ax1.grid(True, linestyle="--", alpha=0.4)
-    ax1.legend(fontsize=8.5, loc="upper right")
+    windows = [r for r in rows("split_validation_comparison.csv") if r["role"] == "check"]
+    fig, (a,b) = panel("05    现场核对  |  后段 10 次等待与 6 个闸机计数窗口",
+        "左图按入队时刻匹配。右图按实际计数时长统计通过者和劝离者，剔除跨越仿真起点的首窗。计数可能有遗漏，未补填差额。", (1.1, 1))
+    late = checks[4:]
+    mae = np.mean([abs(float(r["error_sec"])) for r in late])
+    a.set_title(f"后段等待（秒）    平均绝对误差 {mae:.1f} 秒", fontsize=13)
+    for i,r in enumerate(late):
+        a.plot([i,i], [float(r["observed_sec"]),float(r["matched_mean_sec"])], color="#c6d1de", lw=2, zorder=1)
+    for field, label, color in [("observed_min", "现场计时", NAVY), ("matched_mean_min", "新版 S0", TEAL)]:
+        a.scatter(range(len(late)), [60*float(x[field]) for x in late], label=label, color=color, s=45)
+    a.set_xticks(range(len(late)), [x["entry"][:5] for x in late], rotation=40)
+    a.set_ylim(0, 80)
+    a.legend(frameon=False, ncol=2, loc="upper left")
+    b.set_title("通过与劝离总人数（按窗口开始时间）", fontsize=13)
+    for i, (field, label, color) in enumerate([
+            ("observed_people","现场记录",NAVY), ("simulated_total","新版 S0",TEAL)]):
+        vals = [float(x[field]) for x in windows]
+        rect = b.bar(np.arange(len(vals)) + .4*(i-.5), vals, width=.37, label=label, color=color)
+        b.bar_label(rect, fmt="%.0f", padding=3, fontsize=9)
+    b.set_xticks(range(len(windows)), [x["start"][:5] for x in windows])
+    b.set_ylim(0, 131)
+    b.legend(frameon=False, ncol=2, loc="upper left")
+    save(fig, "fig5_observation_checks.png")
 
-    # 图 1b: 等待时间分段验证 (开场高峰 13:04-13:07 vs 清空后 13:33-14:30)
-    early_obs = [float(r["wait_min"]) for r in val_w if float(r["enter_sim_min"]) <= 10.0]
-    late_obs = [float(r["wait_min"]) for r in val_w if float(r["enter_sim_min"]) >= 32.0]
-    s0 = next((r for r in sc_rows if r["scenario"] == "S0_Baseline"), sc_rows[0])
-    s4 = next((r for r in sc_rows if r["scenario"] == "S4_Combined_Optimal"), s0)
+    fig, axes = panel("02    五种方案  |  游客排队与师生通行",
+        f"各方案使用相同的周日到达记录，每组 {n} 次重复，误差线为均值的 95% t 置信区间。提醒假设正常刷证耗时缩短 10%。")
+    for a, metric, unit, title in zip(axes, ["vis", "campus"], ["min", "sec"],
+                                      ["人行道平均等待（分钟）", "师生平均等待（秒）"]):
+        bars(a, title, values(f"{metric}_wait_avg_{unit}"), NAMES, COLORS,
+             error=values(f"{metric}_wait_hw95_{unit}"))
+    save(fig, "fig2_scenario_kpi_comparison.png")
 
-    cats = ["开场高峰队尾\n(13:04-13:07 进队)", "长队清空后\n(13:33-14:30 进队)"]
-    obs_means = [np.mean(early_obs), np.mean(late_obs)]
-    sim_s0_means = [float(s0["vis_early_wait_min"]), float(s0["vis_late_wait_min"])]
-    sim_s4_means = [float(s4["vis_early_wait_min"]), float(s4["vis_late_wait_min"])]
+    fig, (a, b) = panel("03    闸机使用  |  分流人数与忙碌时长",
+        "刷证人次按开始占用资源统计，含未获准入校的尝试。利用率表示闸机忙碌时间占比，受单次服务耗时影响。")
+    for ax, title, keys in [(a, "中右闸机平均服务人次", ["middle_scans", "right_scans"]),
+                            (b, "闸机平均利用率（%）", ["util_mid", "util_right", "util_left", "util_campus_fixed", "util_campus_tidal"])]:
+        ax.set_title(title)
+        for j, key in enumerate(keys):
+            w = .78 / len(keys)
+            ax.bar(np.arange(5) + (j - (len(keys)-1)/2)*w, values(key), width=w*.93,
+                   label=["中道", "右道", "左宽道", "师生专用", "可共享道"][j], color=COLORS[j])
+        ax.set_xticks(np.arange(5), NAMES)
+        ax.set_ylim(0, 118 if ax == b else 1000)
+        ax.legend(frameon=False, ncol=len(keys), loc="upper left", fontsize=9)
+    save(fig, "fig3_gate_utilization_balance.png")
 
-    x = np.arange(len(cats))
-    w = 0.25
-    b1 = ax2.bar(x - w, obs_means, w, color="#1e293b", label="实测追踪均值")
-    b2 = ax2.bar(x, sim_s0_means, w, color="#2563eb", label="Arena S0 现状")
-    b3 = ax2.bar(x + w, sim_s4_means, w, color="#16a34a", label="Arena S4 组合优化")
-    for bars in (b1, b2, b3):
-        for bar in bars:
-            h = bar.get_height()
-            ax2.text(bar.get_x() + bar.get_width() / 2, h + 0.28, f"{h:.2f}m", ha="center", va="bottom", fontsize=8.5)
-    ax2.set_title("图1b · 游客分段等待时间验证与优化对比 (分钟)", fontsize=12, fontweight="bold")
-    ax2.set_xticks(x)
-    ax2.set_xticklabels(cats, fontsize=10)
-    ax2.set_ylabel("平均等待时间 (分钟)", fontsize=10)
-    ax2.set_ylim(0, max(obs_means + sim_s0_means + sim_s4_means) * 1.25)
-    ax2.grid(True, axis="y", linestyle="--", alpha=0.4)
-    ax2.legend(fontsize=8.5)
-
-    plt.tight_layout()
-    plt.savefig(os.path.join(FIG_DIR, "fig1_validation_queue_and_wait.png"), dpi=180)
-    plt.close()
-
-    # ---------------------------------------------------------
-    # 图 2: 5 大方案多目标权衡对比 (游客平均等待 / 婴儿车宽道等待 / 师生平均等待秒数)
-    # ---------------------------------------------------------
-    main_ids = [
-        ("S0_Baseline", "S0 现状\nBaseline"),
-        ("S1_PreScreen", "S1 源头预筛\n(无预约/误排)"),
-        ("S2_StaticBorrow_1Gate", "S2 静态借道\n(1师生闸)"),
-        ("S3_DynamicTidal_N40", "S3 动态潮汐\n(师生优先)"),
-        ("S4_Combined_Optimal", "S4 组合优化\n(预筛+潮汐)"),
-    ]
-    row_map = {r["scenario"]: r for r in sc_rows}
-    avail = [(sid, lbl) for sid, lbl in main_ids if sid in row_map]
-
-    fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), dpi=180)
-    labels = [lbl for _, lbl in avail]
-    x = np.arange(len(avail))
-    colors = ["#64748b", "#0ea5e9", "#f59e0b", "#8b5cf6", "#16a34a"]
-
-    # 2a: 游客平均等待时间 (min)
-    vis_w = [float(row_map[s]["vis_wait_avg_min"]) for s, _ in avail]
-    bars = axes[0].bar(x, vis_w, color=colors[:len(avail)], width=0.58)
-    for b, v in zip(bars, vis_w):
-        axes[0].text(b.get_x() + b.get_width() / 2, v + 0.15, f"{v:.2f}m", ha="center", va="bottom", fontsize=9, fontweight="bold")
-    axes[0].set_title("游客平均等待时间 (分钟) ↓", fontsize=11.5, fontweight="bold")
-    axes[0].set_xticks(x)
-    axes[0].set_xticklabels(labels, fontsize=8.8)
-    axes[0].set_ylim(0, max(vis_w) * 1.22 + 0.5)
-    axes[0].grid(True, axis="y", linestyle="--", alpha=0.4)
-
-    # 2b: 婴儿车/行李宽通道游客平均等待时间 (min)
-    stroll_w = [float(row_map[s]["stroller_wait_avg_min"]) for s, _ in avail]
-    bars = axes[1].bar(x, stroll_w, color=colors[:len(avail)], width=0.58)
-    for b, v in zip(bars, stroll_w):
-        axes[1].text(b.get_x() + b.get_width() / 2, v + 0.15, f"{v:.2f}m", ha="center", va="bottom", fontsize=9, fontweight="bold")
-    axes[1].set_title("婴儿车/行李宽道游客等待 (分钟) ↓", fontsize=11.5, fontweight="bold")
-    axes[1].set_xticks(x)
-    axes[1].set_xticklabels(labels, fontsize=8.8)
-    axes[1].set_ylim(0, max(stroll_w) * 1.22 + 0.5)
-    axes[1].grid(True, axis="y", linestyle="--", alpha=0.4)
-
-    # 2c: 本校师生平均通行耗时/等待 (秒) — 展示师生权益保护
-    camp_w = [float(row_map[s]["campus_wait_avg_sec"]) for s, _ in avail]
-    bars = axes[2].bar(x, camp_w, color=colors[:len(avail)], width=0.58)
-    for b, v in zip(bars, camp_w):
-        axes[2].text(b.get_x() + b.get_width() / 2, v + 0.2, f"{v:.1f}s", ha="center", va="bottom", fontsize=9, fontweight="bold")
-    axes[2].set_title("本校师生平均过闸总耗时 (秒) — 权益权衡", fontsize=11.5, fontweight="bold")
-    axes[2].set_xticks(x)
-    axes[2].set_xticklabels(labels, fontsize=8.8)
-    axes[2].set_ylim(0, max(camp_w) * 1.28 + 1.0)
-    axes[2].grid(True, axis="y", linestyle="--", alpha=0.4)
-
-    fig.suptitle("图2 · 清华西门 5 套优化方案多目标性能对比 (Process Analyzer 指标)", fontsize=13, fontweight="bold", y=1.02)
-    plt.tight_layout()
-    plt.savefig(os.path.join(FIG_DIR, "fig2_scenario_kpi_comparison.png"), dpi=180, bbox_inches="tight")
-    plt.close()
-
-    # ---------------------------------------------------------
-    # 图 3: 5 台闸机利用率对比 (直观展示“中忙右空”与师生通道闲置→均衡)
-    # ---------------------------------------------------------
-    fig, ax = plt.subplots(figsize=(12.5, 5.0), dpi=180)
-    gates = [
-        ("util_mid", "游客中道 (Mid)", "#2563eb"),
-        ("util_right", "游客右道 (Right)", "#60a5fa"),
-        ("util_left", "左道宽通道 (Left)", "#16a34a"),
-        ("util_campus_fixed", "师生固定道 (Fixed)", "#7c3aed"),
-        ("util_campus_tidal", "师生/潮汐共享道 (Tidal)", "#f97316"),
-    ]
-    w = 0.15
-    for idx, (col, g_lbl, c) in enumerate(gates):
-        vals = [float(row_map[s].get(col, 0.0)) for s, _ in avail]
-        offset = (idx - 2) * w
-        bars = ax.bar(x + offset, vals, w, label=g_lbl, color=c)
-        for b, v in zip(bars, vals):
-            if v > 1.0:
-                ax.text(b.get_x() + b.get_width() / 2, v + 1.2, f"{v:.0f}%", ha="center", va="bottom", fontsize=7.5)
-    ax.set_title("图3 · 西门 3+2 异质闸机利用率对比（揭示“中忙右空”与潮汐资源均衡效果）", fontsize=12, fontweight="bold")
-    ax.set_xticks(x)
-    ax.set_xticklabels(labels, fontsize=9.5)
-    ax.set_ylabel("闸机利用率 (%)", fontsize=10)
-    ax.set_ylim(0, 112)
-    ax.axhline(85, color="#dc2626", linestyle=":", linewidth=1.2, label="高负荷警戒线 (85%)")
-    ax.grid(True, axis="y", linestyle="--", alpha=0.4)
-    ax.legend(ncol=3, fontsize=8.5, loc="upper right")
-    plt.tight_layout()
-    plt.savefig(os.path.join(FIG_DIR, "fig3_gate_utilization_balance.png"), dpi=180)
-    plt.close()
-
-    # ---------------------------------------------------------
-    # 图 4: 潮汐阈值敏感性分析 (N=20/40/60) 与 1.3x 客流压力测试
-    # ---------------------------------------------------------
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 4.8), dpi=180)
-
-    sens_ids = [
-        ("S2_StaticBorrow_1Gate", "静态借道\n(N=0)"),
-        ("Sens_Tidal_N20", "潮汐阈值\nN=20"),
-        ("S3_DynamicTidal_N40", "潮汐阈值\nN=40"),
-        ("Sens_Tidal_N60", "潮汐阈值\nN=60"),
-        ("S0_Baseline", "不借道\n(N=∞)"),
-    ]
-    s_avail = [(sid, lbl) for sid, lbl in sens_ids if sid in row_map]
-    sx = np.arange(len(s_avail))
-    s_vis = [float(row_map[s]["vis_wait_avg_min"]) for s, _ in s_avail]
-    s_camp = [float(row_map[s]["campus_wait_avg_sec"]) for s, _ in s_avail]
-    s_act = [float(row_map[s]["tidal_active_pct"]) for s, _ in s_avail]
-
-    ax1_r = ax1.twinx()
-    l1 = ax1.plot(sx, s_vis, "o-", color="#2563eb", linewidth=2.2, markersize=7, label="游客平均等待 (分钟)")
-    l2 = ax1_r.plot(sx, s_camp, "s--", color="#dc2626", linewidth=2.0, markersize=6, label="师生平均过闸耗时 (秒)")
-    ax1.set_title("图4a · 动态潮汐开启阈值 N 敏感性分析", fontsize=11.5, fontweight="bold")
-    ax1.set_xticks(sx)
-    ax1.set_xticklabels([l for _, l in s_avail], fontsize=9)
-    ax1.set_ylabel("游客平均等待 (分钟)", color="#2563eb", fontsize=10)
-    ax1_r.set_ylabel("师生平均过闸耗时 (秒)", color="#dc2626", fontsize=10)
-    ax1.grid(True, linestyle="--", alpha=0.4)
-    lines = l1 + l2
-    ax1.legend(lines, [l.get_label() for l in lines], loc="upper center", fontsize=8.5)
-
-    # 图 4b: 1.3x 高峰压力测试对比
-    stress_ids = [
-        ("S0_Baseline", "1.0× 现状"),
-        ("S4_Combined_Optimal", "1.0× 组合优化"),
-        ("Stress_1.3x_Baseline", "1.3× 高峰现状"),
-        ("Stress_1.3x_Combined", "1.3× 组合优化"),
-    ]
-    st_avail = [(sid, lbl) for sid, lbl in stress_ids if sid in row_map]
-    tx = np.arange(len(st_avail))
-    st_w = [float(row_map[s]["vis_wait_avg_min"]) for s, _ in st_avail]
-    st_q = [float(row_map[s]["snake_q_max"]) for s, _ in st_avail]
-    b_cols = ["#64748b", "#16a34a", "#dc2626", "#059669"]
-    bars = ax2.bar(tx, st_w, color=b_cols[:len(st_avail)], width=0.52)
-    for b, v, qv in zip(bars, st_w, st_q):
-        ax2.text(b.get_x() + b.get_width() / 2, v + 0.2, f"{v:.2f}m\n(峰值{qv:.0f}人)", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
-    ax2.set_title("图4b · 1.3× 节假日客流压力测试：抗崩溃能力对比", fontsize=11.5, fontweight="bold")
-    ax2.set_xticks(tx)
-    ax2.set_xticklabels([l for _, l in st_avail], fontsize=9.5)
-    ax2.set_ylabel("游客平均等待时间 (分钟)", fontsize=10)
-    ax2.set_ylim(0, max(st_w) * 1.28 + 1.0)
-    ax2.grid(True, axis="y", linestyle="--", alpha=0.4)
-
-    plt.tight_layout()
-    plt.savefig(os.path.join(FIG_DIR, "fig4_sensitivity_and_stress.png"), dpi=180)
-    plt.close()
-    print("ALL 4 CHARTS SAVED TO:", FIG_DIR)
+    fig, (a, b) = panel("04    提醒效果与客流压力  |  两类假设分开测试",
+        "左图回放周日到达。右图各组均用 5 分钟分段随机到达，压力情景同时放大初始人数和游客批到达率，师生直接到达率不变。")
+    reminders = ["S0_Baseline", "Sens_Reminder05", "S1_Reminder", "Sens_Reminder15"]
+    stress = ["Schedule_S0", "Schedule_S4", "Stress_1.3x_Baseline", "Stress_1.3x_Combined"]
+    bars(a, "提醒后人行道平均等待（分钟）", values("vis_wait_avg_min", reminders),
+         ["0%", "缩短 5%", "缩短 10%", "缩短 15%"], [NAVY, GREY, BLUE, TEAL],
+         error=values("vis_wait_hw95_min", reminders))
+    bars(b, "14:30 仍在人行道排队的人数", values("remaining_sidewalk", stress),
+         ["S0 常规", "S4 常规", "S0 ×1.3", "S4 ×1.3"], [NAVY, TEAL, NAVY, TEAL], decimals=1)
+    save(fig, "fig4_sensitivity_and_stress.png")
 
 
 if __name__ == "__main__":

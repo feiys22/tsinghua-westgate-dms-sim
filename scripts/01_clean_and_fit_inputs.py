@@ -9,34 +9,18 @@ import json
 import math
 import os
 import re
-import shutil
+from collections import Counter
 import statistics
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
+
+BEIJING = timezone(timedelta(hours=8))
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RAW_BACKUP_DIR = os.path.join(BASE_DIR, "raw_data")
 PROC_DIR = os.path.join(BASE_DIR, "processed_data")
 TXT_DIR = os.path.join(PROC_DIR, "input_analyzer_txt")
 
-os.makedirs(RAW_BACKUP_DIR, exist_ok=True)
 os.makedirs(PROC_DIR, exist_ok=True)
 os.makedirs(TXT_DIR, exist_ok=True)
-
-
-def archive_raw_csvs():
-    copied = []
-    for folder, prefix in [("周六数据", "sat_"), ("周日数据", "sun_")]:
-        src_dir = os.path.join(BASE_DIR, folder)
-        if not os.path.exists(src_dir):
-            continue
-        for fname in sorted(os.listdir(src_dir)):
-            if fname.lower().endswith(".csv"):
-                src = os.path.join(src_dir, fname)
-                dst = os.path.join(RAW_BACKUP_DIR, fname)
-                if not os.path.exists(dst):
-                    shutil.copy2(src, dst)
-                copied.append(dst)
-    return copied
 
 
 def read_csv_rows(rel_folder, fname):
@@ -191,13 +175,45 @@ def fit_distributions(samples):
 
 
 def main():
-    archive_raw_csvs()
+    # 原始目录只读，不从其他目录静默补入数据。
 
     sun_q = read_csv_rows("raw_data", "westgate_t3_campus_1129_143113.csv")
     sun_g = read_csv_rows("raw_data", "westgate_t1_gate_1129_143006.csv")
     sat_g = read_csv_rows("raw_data", "westgate_t1_gate_1128_160038.csv")
     sat_c = read_csv_rows("raw_data", "westgate_t3_campus_1128_160023.csv")
 
+    sat_q = read_csv_rows("raw_data", "westgate_t2_queue_1128_160032.csv")
+    alt_q = read_csv_rows("raw_data", "westgate_t2_queue_1129_143023.csv")
+
+    def export(name, rows):
+        with open(os.path.join(PROC_DIR, name), "w", encoding="utf-8-sig", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=rows[0].keys())
+            writer.writeheader()
+            writer.writerows(rows)
+
+    # t2、t3 是周日同一批游客打点的不同导出版本。按 ID 检查核心观测量。
+    alt = {r["record_id"]: r for r in alt_q if r["event"]}
+    if len(alt) != len(sun_q) or len(alt) != sum(bool(r["event"]) for r in alt_q):
+        raise ValueError("Unexpected duplicate/missing queue event")
+    for r in sun_q:
+        old = alt[r["record_id"]]
+        if any(old[k] != r[k] for k in ["event", "gate", "batch_size", "duration_sec"]):
+            raise ValueError(f"Resolve conflicting arrival or wait record {r['record_id']}")
+    audit = []
+    for label, rows, usage in [
+        ("1128_t1", sat_g, "cross_check"), ("1128_t2", sat_q, "cross_check"),
+        ("1128_t3", sat_c, "campus_and_photo"), ("1129_t1", sun_g, "visitor_service_and_split"),
+        ("1129_t2", alt_q, "alternate_export_only"), ("1129_t3", sun_q, "corrected_visitor_queue"),
+    ]:
+        for event, n in sorted(Counter(r["event"] for r in rows).items()):
+            sample = [r for r in rows if r["event"] == event]
+            vals = [float(r["duration_sec"]) for r in sample if r["duration_sec"]]
+            people = [int(r["batch_size"]) for r in sample if r["batch_size"] and event != "note"]
+            audit.append(dict(source=label, event=event or "blank_event", records=n,
+                              recorded_people=sum(people) if people else "",
+                              mean_seconds=round(statistics.mean(vals), 3) if vals else "",
+                              scope=usage))
+    export("source_audit.csv", audit)
     # ---------------------------------------------------------
     # 1. 周日游客非平稳到达 Schedule 与结伴批量分布
     # ---------------------------------------------------------
@@ -206,8 +222,19 @@ def main():
         key=lambda r: float(r["epoch_ms"]),
     )
     t_first_obs_ms = min(float(r["epoch_ms"]) for r in sun_q if r["epoch_ms"])
-    dt_first = datetime.fromtimestamp(t_first_obs_ms / 1000.0)
+    dt_first = datetime.fromtimestamp(t_first_obs_ms / 1000.0, BEIJING)
     base_1300_ms = dt_first.replace(hour=13, minute=0, second=0, microsecond=0).timestamp() * 1000.0
+
+    # 追踪计时只保存起止时间，点击追踪不等于点一次到达。
+    # 每个到达按钮记录的是一批，直接保留其毫秒偏移与人数，供 Arena 回放。
+    replay = [dict(record_id=int(a["record_id"]),
+                   elapsed_ms=int(a["epoch_ms"])-int(t_first_obs_ms),
+                   time=datetime.fromtimestamp(int(a["epoch_ms"])/1000, BEIJING).strftime("%H:%M:%S.%f")[:-3],
+                   people=int(a["batch_size"])) for a in arrivals
+              if t_first_obs_ms <= int(a["epoch_ms"]) < base_1300_ms + 90*60000]
+    if any(r["people"] < 1 for r in replay) or sum(r["people"] for r in replay) != sum(int(a["batch_size"]) for a in arrivals):
+        raise ValueError("Check observation interval and party counts")
+    export("visitor_arrival_replay.csv", replay)
 
     # 相邻批到达间隔 (秒)
     interarrivals = [
@@ -220,6 +247,8 @@ def main():
     # 18 个 5 分钟分桶 (13:00 - 14:30)
     # 注意第 0 桶实际从 13:02:32.5 开始打点，有效时长为 5.0 - 2.542 = 2.458 分钟
     first_offset_min = (t_first_obs_ms - base_1300_ms) / 60000.0
+    # 仍按批到达。用每窗实测人数配合全局平均批量，保持期望人流量。
+    mean_group = sum(int(r["batch_size"]) for r in arrivals) / len(arrivals)
     schedule_rows = []
     for idx in range(18):
         t_start_m = idx * 5.0
@@ -231,7 +260,7 @@ def main():
         n_batches = len(b_rows)
         n_people = sum(int(float(r["batch_size"] or 1)) for r in b_rows)
         eff_min = (5.0 - first_offset_min) if idx == 0 else 5.0
-        batch_rate_per_hr = n_batches / (eff_min / 60.0)
+        batch_rate_per_hr = n_people / mean_group / (eff_min / 60.0)
         people_rate_per_min = n_people / eff_min
         hms_s = f"{13 + int(t_start_m)//60:02d}:{int(t_start_m)%60:02d}"
         hms_e = f"{13 + int(t_end_m)//60:02d}:{int(t_end_m)%60:02d}"
@@ -242,6 +271,7 @@ def main():
             "sim_min_end": t_end_m,
             "effective_obs_min": round(eff_min, 3),
             "observed_batches": n_batches,
+            "observed_batches_per_hr": round(n_batches * 60 / eff_min, 2),
             "observed_people": n_people,
             "arena_schedule_batches_per_hr": round(batch_rate_per_hr, 2),
             "people_per_min": round(people_rate_per_min, 2),
@@ -364,9 +394,27 @@ def main():
     for r in split_notes:
         txt = r["note"]
         m = {k: float(v) for k, v in re.findall(r"(\w+)=([\d.]+)", txt)}
-        dt_s = datetime.fromtimestamp(float(r["epoch_ms"]) / 1000.0).strftime("%H:%M:%S")
-        split_records.append({"end_hms": dt_s, **m})
+        dt_start = datetime.fromtimestamp(float(r["start_epoch_ms"]) / 1000, BEIJING)
+        if int(r["value"]) != m["mr"] + m["left"] + m["child"] + m["rej_people"]:
+            raise ValueError(f"Inconsistent split counts in {r['record_id']}")
+        # 保存时间可能比停止计数晚，按开始时间和实际秒数计算窗口终点。
+        begin_ms = int(r["start_epoch_ms"])
+        # 打点器把时长四舍五入至百分之一秒，立即保存的残差也可能有 ±5 毫秒。
+        finish_ms = begin_ms + round(m["window_sec"]*1000)
+        dt_s = datetime.fromtimestamp(finish_ms/1000, BEIJING).strftime("%H:%M:%S")
+        if finish_ms > int(r["epoch_ms"]) + 20 or abs(float(r["duration_sec"]) - m["window_sec"]) > 0.02:
+            raise ValueError(f"Window length mismatch in {r['record_id']}")
+        complete = begin_ms >= t_first_obs_ms
+        counted = sum(int(a["batch_size"]) for a in arrivals if begin_ms < int(a["epoch_ms"]) <= finish_ms)
+        split_records.append({"start_hms": dt_start.strftime("%H:%M:%S"), "end_hms": dt_s,
+                              "start_elapsed_min": (int(r["start_epoch_ms"]) - t_first_obs_ms)/60000,
+                              "end_elapsed_min": (finish_ms - t_first_obs_ms)/60000,
+                              "passed_people": int(m["mr"] + m["left"] + m["child"]),
+                              "save_delay_ms": int(r["epoch_ms"]) - finish_ms,
+                              "total_people": int(r["value"]),
+                              "tail_arrivals_same_window": counted if complete else "", **m})
 
+    export("split_windows.csv", split_records)
     tot_mr = sum(x["mr"] for x in split_records)          # 350
     tot_left = sum(x["left"] for x in split_records)      # 45
     tot_child = sum(x["child"] for x in split_records)    # 39
@@ -384,9 +432,9 @@ def main():
     p_left_manual = (tot_left / tot_split) * left_manual_share # 0.0303
     p_free_child = tot_child / tot_split                       # 0.0756
     p_reject_total = tot_rej / tot_split                       # 0.1589
-    # 劝离人员中：默认 70% 未预约游客 (Reject_NoBooking), 30% 误排游客队的师生 (Reject_Campus)，作为可调实验参数
-    p_reject_nobook = p_reject_total * 0.70
-    p_reject_campus = p_reject_total * 0.30
+    # 未记录误排者身份。主实验只统计劝离，未知转师生比例在 Arena 做可调情景。
+
+    reject_effort = sum(x["rej_batch"] for x in split_records) / tot_rej
 
     # 中/右道刷证失败转左道概率：周日 M+R 刷证成功 187 次，失败转左 7 次 -> 7 / (187 + 7) = 3.61%
     # (同时对比周六：成功 624 次，失败转左 32 次 -> 32 / 656 = 4.88%)
@@ -395,7 +443,7 @@ def main():
     p_rework_to_left = n_mr_fail_sun / (n_mr_pass_sun + n_mr_fail_sun)
 
     # ---------------------------------------------------------
-    # 4. 周日验证基准表 (Validation Ground Truth) 与流量守恒核验
+    # 4. 周日快照包含目测值，反推流量仅为诊断，不能当作独立计数。
     # ---------------------------------------------------------
     q_snaps = sorted([r for r in sun_q if r["event"] == "tourist_queue"], key=lambda r: float(r["epoch_ms"]))
     renege_rows = [r for r in sun_q if r["event"] == "tourist_renege"]
@@ -426,9 +474,12 @@ def main():
             implied_out_per_min = round(implied_out / dt_m, 2) if dt_m > 0 else None
         val_q_rows.append({
             "snap_idx": i + 1,
-            "clock_hms": datetime.fromtimestamp(t_ms / 1000.0).strftime("%H:%M:%S"),
+            "clock_hms": datetime.fromtimestamp(t_ms / 1000.0, BEIJING).strftime("%H:%M:%S"),
             "sim_min": round(t_min, 2),
             "observed_queue": q_val,
+            "earlier_export_queue": int(alt[r["record_id"]]["value"]),
+            "corrected": int(alt[r["record_id"]]["value"]) != q_val,
+            "elapsed_min": round((t_ms - t_first_obs_ms)/60000, 7),
             "interval_arrivals": arr_in,
             "interval_reneges": ren_in,
             "implied_shed_outflow_per_min": implied_out_per_min,
@@ -444,13 +495,23 @@ def main():
     for i, r in enumerate(wait_rows):
         end_ms = float(r["epoch_ms"])
         dur_s = float(r["duration_sec"])
-        enter_min = (end_ms - dur_s * 1000.0 - base_1300_ms) / 60000.0
+        start_ms = float(r["start_epoch_ms"])
+        if abs(end_ms - start_ms - dur_s * 1000) > 101:
+            raise ValueError(f"Inconsistent wait timer {r['record_id']}")
+        enter_min = (start_ms - base_1300_ms) / 60000.0
         exit_min = (end_ms - base_1300_ms) / 60000.0
         val_w_rows.append({
             "sample_idx": i + 1,
+            "enter_elapsed_min": round((start_ms - t_first_obs_ms)/60000, 7),
+            "exit_elapsed_min": round((end_ms - t_first_obs_ms)/60000, 7),
+            "enter_clock_hms": datetime.fromtimestamp(start_ms / 1000, BEIJING).strftime("%H:%M:%S"),
+            "people_previous_60s": sum(int(a["batch_size"]) for a in arrivals if start_ms - 60000 < int(a["epoch_ms"]) <= start_ms),
+            "last_arrival_gap_sec": round((start_ms-max(int(a["epoch_ms"]) for a in arrivals if int(a["epoch_ms"])<=start_ms))/1000, 3),
+            "arrivals_before_entry": sum(int(a["batch_size"]) for a in arrivals if float(a["epoch_ms"]) <= start_ms),
+            "arrivals_during_wait": sum(int(a["batch_size"]) for a in arrivals if start_ms < float(a["epoch_ms"]) <= end_ms),
             "enter_sim_min": round(enter_min, 2),
             "exit_sim_min": round(exit_min, 2),
-            "exit_clock_hms": datetime.fromtimestamp(end_ms / 1000.0).strftime("%H:%M:%S"),
+            "exit_clock_hms": datetime.fromtimestamp(end_ms / 1000.0, BEIJING).strftime("%H:%M:%S"),
             "wait_sec": round(dur_s, 1),
             "wait_min": round(dur_s / 60.0, 2),
         })
@@ -465,12 +526,71 @@ def main():
     c2 = round(c1 + p_stroller_card, 4)
     c3 = round(c2 + p_left_manual, 4)
     c4 = round(c3 + p_free_child, 4)
-    c5 = round(c4 + p_reject_nobook, 4)
-    visitor_type_disc = f"DISC({c1:.4f}, 1, {c2:.4f}, 2, {c3:.4f}, 3, {c4:.4f}, 4, {c5:.4f}, 5, 1.0, 6)"
+    visitor_type_disc = f"DISC({c1:.4f}, 1, {c2:.4f}, 2, {c3:.4f}, 3, {c4:.4f}, 4, 1.0, 5)"
 
+    # FIFO 约束只用于推算有效流率，不把估计队长作为精确服务计数。
+    # 第二位到队首时刻和首个短队快照界定两个拟合区间。后 12 个计时不参与求解。
+    opening = val_q_rows[0]["observed_queue"]
+    early = val_w_rows[:2]
+    pivot = early[-1]["exit_elapsed_min"]
+    anchor = next(r for r in val_q_rows if r["clock_hms"] == "13:32:58")  # 首个短队读数
+    end = anchor["elapsed_min"]
+    # 核对三段服务计时的通道构成。抽查笔数不能当作通道人流量。
+    segments = []
+    limits = (t_first_obs_ms, round(t_first_obs_ms + 60000*pivot),
+              round(t_first_obs_ms + 60000*end), round(base_1300_ms + 90*60000))
+    for lo, hi in zip(limits, limits[1:]):
+        sample = [r for r in sun_g if r["event"] == "tourist_normal"
+                  and lo <= int(r["start_epoch_ms"]) < hi]
+        for lanes in ("M", "R", "MR"):
+            observed = [float(r["duration_sec"]) for r in sample if r["gate"] in lanes]
+            segments.append(dict(
+                start=datetime.fromtimestamp(lo/1000, BEIJING).strftime("%H:%M:%S"),
+                end=datetime.fromtimestamp(hi/1000, BEIJING).strftime("%H:%M:%S"),
+                gate=lanes, sampled_scans=len(observed),
+                mean_seconds=round(statistics.mean(observed), 3) if observed else "",
+                median_seconds=round(statistics.median(observed), 3) if observed else "",
+            ))
+    export("service_sample_by_period.csv", segments)
+
+    def cumulative(rows, mins):
+        return sum(int(r["batch_size"] or 1) for r in rows
+                   if (float(r["epoch_ms"]) - t_first_obs_ms)/60000 <= mins + 1e-6)
+    # 到队首前弃队者可能在跟踪对象前或后。下限近似全部在前，上限全部在后。
+    # 批次与尾部跟踪未逐一关联，下面的范围只反映弃队位置这一项不确定性。
+    rates = [(opening + w["arrivals_before_entry"] - cumulative(renege_rows, w["exit_elapsed_min"]))
+             / w["exit_elapsed_min"] for w in early]
+    initial_rate = statistics.mean(rates)
+    upper_rate = statistics.mean((opening + w["arrivals_before_entry"]) / w["exit_elapsed_min"] for w in early)
+    # 第二个跟踪对象到队首时，身后的队伍近似为其等待期间的新到达者。
+    remaining = early[-1]["arrivals_during_wait"]
+    recovery_rate = (remaining + cumulative(arrivals, end) - cumulative(arrivals, pivot)
+                     - cumulative(renege_rows, end) + cumulative(renege_rows, pivot)
+                     - anchor["observed_queue"]) / (end - pivot)
+    def fitted_mean(key):
+        return fit_summary[key]["best"]["implied_mean"]
+    # 两闸饱和时每个主队列成员带来的期望工作量。宽道与儿童不占中右道。
+    def capacity(key):
+        regular = ((1-p_rework_to_left)*fitted_mean(key)
+                   + p_rework_to_left*fitted_mean("sun_gate_mid_fail_to_left"))
+        return 60 / (p_normal_id*regular + p_reject_total*reject_effort*fitted_mean("sun_shed_reject_delay"))
+    base_rate = capacity("sun_gate_mid_normal") + capacity("sun_gate_right_normal")
+    calibration = dict(pivot_elapsed_min=pivot, end_elapsed_min=end,
+                       initial_rate=round(initial_rate, 3), initial_rate_if_reneges_behind=round(upper_rate, 3),
+                       recovery_rate=round(recovery_rate, 3),
+                       nominal_rate=round(base_rate, 3),
+                       initial_factor=round(base_rate/initial_rate, 3),
+                       flow_based_factor=round(base_rate/recovery_rate, 3),
+                       # 同日队长校准值，候选值及误差见 queue_calibration_trials.csv。
+                       recovery_factor=0.55, late_factor=1.30,
+                       recovery_stop_min=round(31 - first_offset_min, 7))
+    print("Effective rates (FIFO estimates only):", calibration)
     model_params = {
-        "initial_backlog_people": 266,
-        "simulation_length_min": 90.0,
+        "calibration": calibration,
+        "reject_effort_per_person": round(reject_effort, 5),
+        "initial_backlog_people": val_q_rows[0]["observed_queue"],
+        "start_min_after_1300": first_offset_min,
+        "simulation_length_min": 90.0 - first_offset_min,
         "visitor_batch_disc": batch_disc_expr,
         "visitor_type_disc": visitor_type_disc,
         "visitor_type_shares": {
@@ -478,8 +598,7 @@ def main():
             "2_Stroller_Luggage_Card": round(p_stroller_card, 4),
             "3_Left_Manual_ID": round(p_left_manual, 4),
             "4_Free_Child": round(p_free_child, 4),
-            "5_Reject_NoBooking": round(p_reject_nobook, 4),
-            "6_Reject_Campus": round(p_reject_campus, 4),
+            "5_Rejected_Unclassified": round(p_reject_total, 4),
         },
         "p_rework_to_left": round(p_rework_to_left, 4),
         "campus_walk_batches_per_hr": round(walk_batches_per_hr, 2),

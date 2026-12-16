@@ -16,7 +16,6 @@
 | **Kolmogorov-Smirnov** | `/ˌkɒlməˈɡɒrɒf ˈsmɪərnɒf/` | K-S 拟合优度检验 |
 | **perturb** | `/pərˈtɜːrb/` | 扰动 |
 | **ablation** | `/æbˈleɪʃən/` | 消融实验 |
-| **Pareto** | `/pəˈreɪtoʊ/` | 帕累托（最优前沿） |
 | **stochastic** | `/stəˈkæstɪk/` | 随机的 |
 | **stanchion** | `/ˈstæntʃən/` | 排队护栏/铁马 |
 | **dissipation** | `/ˌdɪsɪˈpeɪʃən/` | 消散 |
@@ -56,10 +55,10 @@ Every tap logs a millisecond timestamp directly to CSV. During a Sunday peak fro
 
 ---
 
-### Slide 4 · Input Analysis via Arena Input Analyzer *(2:10 – 2:55, ~45 sec)*
-Next, we imported our cleaned samples into **Arena Input Analyzer**.  
-On the left is the native Input Analyzer fit for the campus gate across 117 observations: a shifted Lognormal distribution `1 + LOGN(5.6, 4.7)`, with a square error of **0.0021**, Chi-Square p-value above **0.75**, and Kolmogorov-Smirnov (`/ˌkɒlməˈɡɒrɒf ˈsmɪərnɒf/` K-S 检验) p-value above **0.15**.  
-On the right, our Middle and Right visitor gates fit Gamma and Lognormal distributions, all passing K-S tests with p-values above 0.35.
+### Slide 4 · Input Modeling & Arena Input Analyzer *(2:10 – 2:55, ~45 sec)*
+Next, we fitted service-time distributions to our cleaned field samples.  
+On the right are the exact **Python MLE distributions** that run inside our Arena models: Gamma for Middle Gate, Lognormal for Right Gate, and a shifted Lognormal `1.33 + LOGN(5.381, 5.280)` (mean **6.71 seconds**) for the Campus Gate — all passing Python K-S tests with p-values above 0.35.  
+On the left is our independent **Arena Input Analyzer cross-check** on the same 117 campus observations: it identifies the exact same Shifted Lognormal family, `1 + LOGN(5.6, 4.7)` (mean **6.60 seconds**, just 0.11 seconds apart), with a square error of **0.0021**, Chi-Square p-value above **0.75**, and Kolmogorov-Smirnov (`/ˌkɒlməˈɡɒrɒf ˈsmɪərnɒf/` K-S 检验) p-value above **0.15**.
 
 Following the simulation life-cycle framework, we organized our structural, operational, and numerical data, and set a clear scope boundary: the North Exit is excluded, and the photo plaza runs on an isolated random stream — Stream 9 — so it never perturbs (`/pərˈtɜːrb/` 扰动) our queuing KPIs.
 
@@ -73,7 +72,7 @@ Let's keep the model overview concise and focus on **three core KPIs**:
 
 To stay within Arena Student Edition's 150-entity limit even with 266+ people in line, we structured the model into **three modular submodels** plus a 3,500-slot FIFO array. Batch runs turn off animation for fast 30-replication statistics, while our demo models match Run 1 identically.
 
-For **verification**, every replication satisfies exact flow conservation (`arrivals = served + remaining backlog`). For **validation**, as shown on the left, our calibrated S0 tracks the 16 field queue snapshots with a mean absolute error of **9.81 people**, and 12 post-peak wait tracks within **11.5 seconds**. By the error triangle inequality, 30 replications shrink sampling error while our calibration checks bound modeling error.
+For **verification**, every replication satisfies exact flow conservation (`arrivals = served + remaining backlog`) across all 480 runs. For **same-day calibration**, as shown on the left, piecewise (`/ˈpiːswaɪz/` 分段的) pace factors (`2.077 / 0.55 / 1.30`) track 16 field queue snapshots with a mean absolute error of **9.81 people**, and 12 post-peak wait tracks within **11.5 seconds**. We are transparent about remaining gaps: the 13:17 snapshot differs (`209 vs. 262`), late-window pass counts differ (`267 vs. ~379`), and the `0.55` factor describes queue dissipation rather than observed scanner speedup — so this is same-day calibration, not independent out-of-sample validation, and we test an uncalibrated flat-service control in Slide 11.
 
 ---
 
@@ -111,14 +110,14 @@ On the right is the native **Arena Output Analyzer Paired-t** comparison on our 
 
 ---
 
-### Slide 9 · Constrained Threshold Optimization *(6:45 – 7:40, ~55 sec)*
-Next, how did we select the exact sharing thresholds `(40, 15)`?  
+### Slide 9 · Threshold Sensitivity & Practical Selection *(6:45 – 7:40, ~55 sec)*
+Next, how sensitive is S4 to the exact sharing thresholds `(Open, Close)`?  
 Since Arena Student Edition removes OptQuest, we applied the **Process Analyzer control-sweep method** from Lecture 13 — sweeping `Ctrl_TidalOpen` and `Ctrl_TidalClose` across six threshold pairs, 30 replications each.
 
-Look at Panel A and Panel B:
-- Aggressive pairs like **(20, 10)** and **(30, 10)** shave less than 1.5 seconds off visitor wait, yet push campus wait **past our 5-second constraint** (5.16 and 5.05 seconds).
-- Inside the green feasible region, **(30, 15)**, **(40, 15)**, **(50, 20)**, and **(60, 25)** have completely overlapping confidence intervals on visitor wait — statistically tied around 2.57 minutes.
-- Breaking the tie on the Pareto (`/pəˈreɪtoʊ/` 帕累托) frontier by secondary impact, **(40, 15)** delivers the **lowest campus wait at 4.92 seconds** and **lowest over-30-second risk at 1.91 percent**, while giving guards a clean 25-person hysteresis buffer against rapid sign flipping.
+Look at Panel A and Panel B, which display **95 percent confidence intervals** for both KPIs:
+- On **visitor wait** (Panel A), all six pairs tie statistically between **2.55 and 2.57 minutes** — less than 1.6 seconds apart — because the Sunday peak starts at 266 people, well above any opening threshold.
+- On **campus wait** (Panel B), the most aggressive pair **(20, 10)** trends above both reference targets (**5.16 seconds**, **2.04 percent >30s**) for negligible visitor gain. Meanwhile, **(30, 15)** through **(60, 25)** form a **statistically flat plateau** (`4.92–4.96 ± 0.26 seconds`, overlapping CIs).
+- Operationally, a flat plateau is great news: S4 is **highly robust to visual headcount estimation errors** on the sidewalk. We select **(40, 15)** as our **practical operating point** — not because 4.92 seconds statistically beats 4.94, but because it sits at the lowest point average while giving guards a clean 25-person hysteresis buffer against rapid sign flipping.
 
 ---
 
@@ -137,7 +136,7 @@ Now let's watch our optimized **S4 Combined** model run live and compare it dire
 ### Slide 11 · Robustness & 1.3× Surge Stress Test *(8:55 – 9:25, ~30 sec)*
 To verify that S4 holds up beyond one Sunday, we ran **16 scenarios** at 30 replications each.  
 Under a **1.3× holiday surge** on the left, baseline **S0 stalls** — average wait jumps to **12.44 minutes**, leaving **323.7 visitors stranded** at 14:30. Under **S4**, wait drops **69.5 percent** to **3.80 minutes** and remaining backlog falls **91 percent** to **29.5 people**.  
-On the right, switching to stochastic (`/stəˈkæstɪk/` 随机的) 5-minute arrivals, 30 percent denied rerouting, or uncalibrated flat service times preserves S4's exact advantage.
+On the right, switching to stochastic (`/stəˈkæstɪk/` 随机的) 5-minute arrivals (−39%), 30 percent denied rerouting, or uncalibrated flat service times (`1.42 → 0.77 min`, −46%) preserves the **consistent policy ranking** — though the exact magnitude naturally depends on arrival and calibration assumptions.
 
 ---
 
@@ -147,8 +146,8 @@ For West Gate security managers, S4 requires **zero new hardware**:
 2. Add an ID-ready pop-up in the booking app plus brief queue audio prompts;
 3. Place ground arrows at the queue head to split Middle and Right traffic evenly.
 
-In summary, S4 cuts visitor wait by **39 percent** and surge backlog by **91 percent**, while keeping campus access safely under **5 seconds**.  
-We are also candid (`/ˈkændɪd/` 坦诚的) about our boundaries: same-day calibration calls for an independent peak-day validation, and Saturday campus rates and the 10% reroute share remain scenario assumptions. A weekend pilot of the 40/15 sign is the natural next step.
+In summary, on **Sunday replay**, S4 cuts visitor wait by **39 percent** (`4.21 → 2.57 min`) while keeping campus access at **4.92 seconds**; under the **1.3× holiday surge stress test**, it slashes end-of-period backlog by **91 percent** (`324 → 30 people`).  
+We are also candid (`/ˈkændɪd/` 坦诚的) about our boundaries: our `0.55` recovery factor is a descriptive same-day calibration rather than observed scanner speedup, late-window pass counts retain a gap, and Saturday campus rates and the 10% reroute share are scenario assumptions. An independent peak-day check and a weekend field pilot of the 40/15 sign are the natural next steps.
 
 Thank you very much! We welcome your questions — and we can also pull up our Arena flowchart or models live for Q&A.
 

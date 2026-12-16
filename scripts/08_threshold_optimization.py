@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Run 30-rep Arena threshold optimization grid for dynamic gate sharing and plot Pareto frontier."""
 
+import argparse
 import csv
 import importlib.util
 import os
@@ -175,49 +176,27 @@ def plot_pareto(results):
     ax1.spines["top"].set_visible(False)
     ax1.spines["right"].set_visible(False)
 
-    # Panel B: Constrained Pareto Trade-off (Campus Wait vs. Visitor Wait)
+    # Panel B: Campus Avg. Wait with 95% CI (transparent overlap across flat plateau)
     ax2.set_facecolor("#FCFCF9")
-    ax2.axvspan(4.78, 5.0, color="#E8F4F1", alpha=0.80, zorder=0)
-    ax2.axvline(5.0, color="#C36532", linestyle="--", linewidth=1.5, zorder=2)
-    ax2.text(5.012, 2.608, "Campus Wait Limit (5.0 s)", fontsize=8.8, color="#C36532", fontweight="bold", va="top")
-    ax2.text(4.80, 2.608, "Feasible Zone\n(≤ 5.0 s & >30s ≤ 2.0%)", fontsize=8.5, color="#007D70", fontweight="bold", va="top")
+    bars2 = ax2.bar(x, camp, width=0.56, color=colors, edgecolor="none", zorder=3)
+    ax2.errorbar(x, camp, yerr=camp_hw, fmt="none", ecolor="#183A39", elinewidth=1.4, capsize=4, zorder=4)
+    ax2.axhline(5.0, color="#C36532", linestyle="--", linewidth=1.4, zorder=2, label="Reference Target (5.0 s)")
+    ax2.axvspan(1.55, 5.45, color="#E8F4F1", alpha=0.55, zorder=0, label="Flat Plateau (Overlapping 95% CIs)")
+    ax2.legend(frameon=True, facecolor="white", edgecolor="#D9D8CE", fontsize=8.1, loc="upper right")
 
-    ax2.plot(camp, vis, color="#9D73BD", linewidth=1.3, linestyle="-", alpha=0.6, zorder=2)
-    offsets = {
-        "T_20_10": (0.025, 0.015),
-        "T_30_10": (0.018, 0.016),
-        "T_30_15": (0.020, -0.022),
-        "T_40_15": (-0.115, -0.024),
-        "T_50_20": (-0.105, 0.018),
-        "T_60_25": (-0.015, 0.022),
-    }
-    for i, r in enumerate(results):
-        is_best = (i == best_idx)
-        is_ok = feasible[i]
-        c = "#56217C" if is_best else ("#007D70" if is_ok else "#923B3B")
-        sz = 165 if is_best else 78
-        mk = "*" if is_best else "o"
-        ax2.scatter(r["campus_wait_avg_sec"], r["vis_wait_avg_min"], s=sz, c=c, marker=mk, zorder=5, edgecolors="white", linewidths=0.8)
-        dx, dy = offsets[r["scenario"]]
-        lbl = f"({r['open_threshold']},{r['close_threshold']}) · >30s:{r['campus_over30s_pct']:.2f}%"
-        if is_best:
-            lbl = f"Selected ({r['open_threshold']},{r['close_threshold']})\n4.92 s · >30s: 1.91%"
-        ax2.annotate(
-            lbl,
-            xy=(r["campus_wait_avg_sec"], r["vis_wait_avg_min"]),
-            xytext=(r["campus_wait_avg_sec"] + dx, r["vis_wait_avg_min"] + dy),
-            fontsize=8.3,
-            fontweight="bold" if is_best else "normal",
-            color=c,
-            arrowprops=dict(arrowstyle="-", color=c, lw=0.8, alpha=0.65),
-        )
+    for i, (b, c, hw, p30) in enumerate(zip(bars2, camp, camp_hw, o30)):
+        weight = "bold" if i == best_idx else "normal"
+        col = "#56217C" if i == best_idx else ("#923B3B" if not feasible[i] else "#183A39")
+        ax2.text(b.get_x() + b.get_width() / 2, c + hw + 0.045, f"{c:.2f}s\n({p30:.2f}%)",
+                 ha="center", va="bottom", fontsize=8.4, fontweight=weight, color=col)
 
-    ax2.set_xlabel("Avg. Campus Wait (sec)", fontsize=10, color="#183A39", labelpad=6)
-    ax2.set_ylabel("Avg. Visitor Sidewalk Wait (min)", fontsize=10, color="#183A39")
-    ax2.set_title("B. Constrained Pareto Selection (Tied Vis. Wait → Min Campus Impact)", fontsize=10.5, fontweight="bold", color="#183A39", pad=10)
-    ax2.set_xlim(4.78, 5.34)
-    ax2.set_ylim(2.51, 2.62)
-    ax2.grid(True, linestyle="--", alpha=0.35, color="#C5D0C9", zorder=0)
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(labels, fontsize=9.5, color="#183A39")
+    ax2.set_xlabel("Dynamic Sharing Thresholds (Open, Close)", fontsize=10, color="#183A39", labelpad=6)
+    ax2.set_ylabel("Avg. Campus Wait (sec) & >30s Share", fontsize=10, color="#183A39")
+    ax2.set_title("B. Campus Wait & >30s Risk (30 Reps, 95% CI)", fontsize=10.6, fontweight="bold", color="#183A39", pad=10)
+    ax2.set_ylim(4.15, 6.08)
+    ax2.grid(axis="y", linestyle="--", alpha=0.4, color="#C5D0C9", zorder=0)
     ax2.spines["top"].set_visible(False)
     ax2.spines["right"].set_visible(False)
 
@@ -228,8 +207,34 @@ def plot_pareto(results):
     print("Saved figure:", out)
 
 
+def load_saved_grid():
+    csv_path = os.path.join(PROC_DIR, "pan_threshold_optimization.csv")
+    rows = []
+    with open(csv_path, encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            rows.append({
+                "scenario": r["scenario"],
+                "open_threshold": int(r["open_threshold"]),
+                "close_threshold": int(r["close_threshold"]),
+                "vis_wait_avg_min": float(r["vis_wait_avg_min"]),
+                "vis_wait_hw95_min": float(r["vis_wait_hw95_min"]),
+                "vis_early_wait_min": float(r["vis_early_wait_min"]),
+                "campus_wait_avg_sec": float(r["campus_wait_avg_sec"]),
+                "campus_wait_hw95_sec": float(r["campus_wait_hw95_sec"]),
+                "campus_over30s_pct": float(r["campus_over30s_pct"]),
+                "tidal_active_pct": float(r["tidal_active_pct"]),
+                "vis_used_tidal": float(r["vis_used_tidal"]),
+                "snake_q_avg": float(r["snake_q_avg"]),
+                "remaining_sidewalk": float(r["remaining_sidewalk"]),
+            })
+    return rows
+
+
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--plot-only", action="store_true", help="Regenerate fig7 from saved CSV without running Arena")
+    args = ap.parse_args()
     t0 = time.time()
-    res = run_grid()
+    res = load_saved_grid() if args.plot_only else run_grid()
     plot_pareto(res)
     print(f"Done in {time.time() - t0:.1f}s")

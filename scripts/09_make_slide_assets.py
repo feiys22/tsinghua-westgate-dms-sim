@@ -72,7 +72,7 @@ def make_input_fits():
         ("sun_gate_right_normal.txt", "Right ID Gate (n = 95)", "LOGN(5.958, 3.632)",
          lambda x: stats.lognorm.pdf(x, s=math.sqrt(math.log(1 + (3.632 / 5.958) ** 2)),
                                      scale=5.958 / math.sqrt(1 + (3.632 / 5.958) ** 2)), 0.5543, SLATE, 22),
-        ("sat_campus_service.txt", "Campus Turnstile (n = 117)", "1.33 + LOGN(5.381, 5.280)",
+        ("sat_campus_service.txt", "Campus Gate (n = 117)", "1.33 + LOGN(5.381, 5.280)",
          lambda x: stats.lognorm.pdf(np.maximum(x - 1.33, 1e-6),
                                      s=math.sqrt(math.log(1 + (5.280 / 5.381) ** 2)),
                                      scale=5.381 / math.sqrt(1 + (5.280 / 5.381) ** 2)) * (x > 1.33), 0.9398, RUST, 22),
@@ -85,7 +85,7 @@ def make_input_fits():
         ax.plot(xs, pdf(xs), color=col, linewidth=2.2)
         ax.set_title(title, fontsize=10.5, fontweight="bold", color=INK, pad=8)
         ax.set_xlabel("Service time (sec)", fontsize=9.2, color=INK)
-        ax.text(0.96, 0.92, f"{expr}\nK-S p = {pval:.2f}",
+        ax.text(0.96, 0.92, f"{expr}\nPython K-S p = {pval:.2f}",
                 transform=ax.transAxes, ha="right", va="top", fontsize=8.8,
                 color=INK, bbox=dict(boxstyle="round,pad=0.35", facecolor="white", edgecolor="#C5D0C9", alpha=0.95))
         ax.spines["top"].set_visible(False)

@@ -184,19 +184,19 @@ def build_commands():
     # SLIDE 4: INPUT ANALYSIS (ARENA INPUT ANALYZER)
     # =========================================================================
     s4 = new_slide()
-    header(s4, "03 · INPUT MODELING", "Input Analysis via Arena Input Analyzer", 4)
+    header(s4, "03 · INPUT MODELING", "Input Modeling & Arena Input Analyzer", 4)
 
     # Left: Refined Native Input Analyzer screenshot (exact ratio 0.879 -> w=10.64, h=12.10)
-    txt(s4, 1.6, 3.32, 10.8, 0.8, "Arena Input Analyzer · Campus (n = 117)",
-        size=13.5, color=PURPLE, bold=True, margin="0cm")
+    txt(s4, 1.6, 3.32, 10.8, 0.8, "Arena Input Analyzer Cross-Check (n = 117)",
+        size=13, color=PURPLE, bold=True, margin="0cm")
     box(s4, 1.55, 4.15, 10.74, 12.20, fill=WHITE, line=BORDER)
     pic(s4, 1.6, 4.2, 10.64, 12.10, FIGS / "arena_input_analyzer.png")
-    txt(s4, 1.6, 16.48, 10.8, 1.3,
-        "1 + LOGN(5.6, 4.7) · SqErr 0.0021\nChi-Sq p > 0.75 · K-S p > 0.15",
-        size=12.5, color=MUTED, bold=True, margin="0cm", line_spacing="1.15x")
+    txt(s4, 1.6, 16.42, 10.8, 1.42,
+        "1 + LOGN(5.6, 4.7) (6.60 s) · SqErr 0.0021\nChi-Sq p > 0.75 · K-S p > 0.15 (same family)",
+        size=11.5, color=MUTED, bold=True, margin="0cm", line_spacing="1.12x")
 
     # Right top: 3 core fitted distributions (exact ratio 3.013 -> w=19.1, h=6.34)
-    txt(s4, 13.05, 3.32, 19.2, 0.8, "Fitted Service Distributions (All K-S p > 0.35)",
+    txt(s4, 13.05, 3.32, 19.2, 0.8, "Model Inputs · Python MLE Fit (All K-S p > 0.35)",
         size=14, color=TEAL, bold=True, margin="0cm")
     box(s4, 13.0, 4.15, 19.27, 6.44, fill=WHITE, line=BORDER)
     pic(s4, 13.08, 4.2, 19.1, 6.34, ASSETS / "en_input_fits.png")
@@ -204,12 +204,12 @@ def build_commands():
     # Right bottom: Scope & 3 Data Categories
     box(s4, 13.0, 10.85, 19.27, 6.95, fill=WHITE, line=BORDER)
     box(s4, 13.0, 10.85, 0.18, 6.95, fill=TEAL)
-    txt(s4, 13.6, 11.1, 18.2, 1.0, "Scope & Three Data Categories", size=20, color=INK, bold=True, margin="0cm")
-    txt(s4, 13.6, 12.12, 18.2, 5.6,
-        "• Structural: 5 gates (3 visitor + 2 campus), side gate, 6 entity types.\n"
-        "• Operational: Lane bias, 7/194 fail-to-Wide, 10% denied reroute.\n"
+    txt(s4, 13.6, 11.08, 18.2, 0.95, "Model Parameters, Scope & Data", size=19.5, color=INK, bold=True, margin="0cm")
+    txt(s4, 13.6, 12.05, 18.2, 5.65,
+        "• Model Uses Python MLE: Campus mean 6.71 s vs. Input Analyzer 6.60 s (same Shifted Lognormal family).\n"
+        "• Rules: 5 gates (3 visitor + 2 campus), 7/194 fail-to-Wide, 10% denied reroute.\n"
         "• Scope: North exit excluded; photo plaza isolated on Stream 9.",
-        size=16.5, color=INK, margin="0cm", line_spacing="1.14x")
+        size=15.5, color=INK, margin="0cm", line_spacing="1.12x")
 
     # =========================================================================
     # SLIDE 5: MODEL ARCHITECTURE, KEY KPIS & VALIDATION
@@ -240,11 +240,11 @@ def build_commands():
     # Bottom right: Verification vs Validation
     box(s5, 22.3, 7.15, 9.97, 10.5, fill=LILAC_BG, line=LILAC_BD)
     txt(s5, 22.75, 7.45, 9.1, 1.05, "Verify vs. Validate", size=20, color=PURPLE, font=HEAD_FONT, bold=True, margin="0cm")
-    txt(s5, 22.75, 8.55, 9.1, 8.9,
-        "• Verification: 100% flow balance; streams 8/9/10 isolated.\n\n"
-        "• Validation: 16 queue pts (MAE 9.81) & 12 waits (11.5 s).\n\n"
-        "• Error Bound: 30 reps cut noise; calibration bounded.",
-        size=16, color=INK, margin="0cm", line_spacing="1.12x")
+    txt(s5, 22.75, 8.5, 9.1, 9.0,
+        "• Verify: 100% flow balance; streams 8/9/10 isolated.\n\n"
+        "• Same-Day Fit: 16 queues (MAE 9.81), 12 waits (11.5 s).\n\n"
+        "• Gaps: 13:17 (209 vs 262) & late pass (267 vs ~379); 0.55 pace is descriptive.",
+        size=15, color=INK, margin="0cm", line_spacing="1.12x")
 
     # =========================================================================
     # SLIDE 6: LIVE ARENA DEMO 1 — CURRENT SYSTEM (S0 BASELINE)
@@ -349,7 +349,7 @@ def build_commands():
     # SLIDE 9: THRESHOLD OPTIMIZATION (PAN METHODOLOGY)
     # =========================================================================
     s9 = new_slide()
-    header(s9, "08 · PARAMETER OPTIMIZATION", "Constrained Threshold Optimization", 9)
+    header(s9, "08 · THRESHOLD SENSITIVITY", "Threshold Sensitivity & Practical Selection", 9)
 
     # Top wide chart: fig7_threshold_optimization.png (ratio 2.545 -> w=25.8, h=10.14)
     box(s9, 3.95, 3.35, 25.96, 10.24, fill=WHITE, line=BORDER)
@@ -358,11 +358,11 @@ def build_commands():
     # Bottom 3 crisp decision cards (y=13.95, h=3.75)
     cards9 = [
         (1.6, SLATE, "1. PAN-Style Control Sweep",
-         "No OptQuest in Student Edition; sweeping Open/Close (6 pairs × 30 reps) maps the frontier."),
-        (12.0, RUST, "2. Aggressive Pairs Rejected",
-         "(20,10) & (30,10) save < 1.5 s for visitors yet breach the 5.0 s campus limit (5.16 s & 5.05 s)."),
-        (22.4, PURPLE, "3. Selected (40, 15) Optimal",
-         "Tied visitor wait (2.57 m), lowest campus wait (4.92 s) & >30s risk (1.91%), 25-ppl buffer."),
+         "6 Open/Close pairs × 30 reps via Arena COM; visitor wait is statistically flat (2.55–2.57 m)."),
+        (12.0, TEAL, "2. Flat Plateau = Robustness",
+         "(30,15)–(60,25) have overlapping CIs (4.92–4.96 ± 0.26 s): insensitive to visual counting error."),
+        (22.4, PURPLE, "3. Practical Point: (40, 15)",
+         "Selected operationally over (20,10) (5.16 s): lowest point avg (4.92 s) + 25-ppl anti-flip buffer."),
     ]
     for cx, ccol, ctitle, cbody in cards9:
         box(s9, cx, 13.95, 9.87, 3.75, fill=WHITE, line=BORDER)
@@ -428,7 +428,7 @@ def build_commands():
         (1.6, PURPLE, "1.3× Surge Resilience",
          "S0 stalls with 323.7 stuck at 14:30 (12.44 m wait). S4 cuts backlog 91% (29.5 left, 3.80 m wait)."),
         (12.0, TEAL, "Model Invariance",
-         "Stochastic 5-min arrivals (−39%) and flat service (−46%) confirm the exact same ranking."),
+         "Stochastic 5-min (−39%) & flat service (1.42→0.77 m, −46%) keep the same policy ranking."),
         (22.4, RUST, "30% Reroute Check",
          "Even if 30% of denied visitors join campus lanes, S4 adds just +0.38 s to campus wait (5.30 s)."),
     ]
@@ -459,23 +459,23 @@ def build_commands():
 
     # Right top: Hero Conclusion Card (Purple)
     box(s12, 17.5, 3.45, 14.77, 6.95, fill=PURPLE)
-    txt(s12, 18.1, 3.82, 13.6, 1.0, "Key Impact (S4 · 30 Reps)", size=20, color=LILAC_TXT, font=HEAD_FONT, bold=True, margin="0cm")
+    txt(s12, 18.1, 3.82, 13.6, 1.0, "Key Impact · S4 vs. S0 (30 Reps)", size=20, color=LILAC_TXT, font=HEAD_FONT, bold=True, margin="0cm")
     txt(s12, 18.1, 4.95, 13.6, 5.2,
-        "• −39% Visitor Wait (4.21 → 2.57 min)\n"
-        "• −91% Surge Backlog (324 → 30 ppl)\n"
-        "• Campus Safe: 4.92 s avg, 1.91% > 30s\n"
+        "• Sunday Replay: −39% Wait (4.21 → 2.57 min)\n"
+        "• 1.3× Surge: −91% Backlog (324 → 30 ppl)\n"
+        "• Replay Campus: 4.92 s avg, 1.91% > 30s\n"
         "• Zero New Hardware Cost",
-        size=17, color=WHITE, bold=True, margin="0cm", line_spacing="1.2x")
+        size=16.5, color=WHITE, bold=True, margin="0cm", line_spacing="1.2x")
 
     # Right bottom: Honest Limitations + Q&A
     box(s12, 17.5, 10.8, 14.77, 6.8, fill=WHITE, line=BORDER)
     box(s12, 17.5, 10.8, 0.18, 6.8, fill=RUST)
-    txt(s12, 18.1, 11.1, 13.7, 0.95, "Limitations & Next Steps", size=19, color=RUST, bold=True, margin="0cm")
-    txt(s12, 18.1, 12.1, 13.7, 3.65,
-        "• Needs independent peak-day validation.\n"
+    txt(s12, 18.1, 11.08, 13.7, 0.9, "Limitations & Next Steps", size=19, color=RUST, bold=True, margin="0cm")
+    txt(s12, 18.1, 12.02, 13.7, 3.85,
+        "• Same-day fit (0.55 descriptive; late pass gap).\n"
         "• Sat. campus & 10% reroute are assumptions.\n"
-        "• Next: Weekend field pilot of 40 / 15 sign.",
-        size=16, color=INK, margin="0cm", line_spacing="1.16x")
+        "• Next: Out-of-sample check & 40/15 pilot.",
+        size=15.5, color=INK, margin="0cm", line_spacing="1.15x")
     txt(s12, 18.1, 16.05, 13.7, 1.2, "Thank You!  Questions & Live Demo Q&A",
         size=16.5, color=PURPLE, font=HEAD_FONT, bold=True, margin="0cm")
 

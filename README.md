@@ -143,7 +143,11 @@ S0 仪表盘采用深石板灰，S4 采用清华紫。S4 在队首标出证件�
 
 [六份源数据核查](processed_data/source_audit.csv) · [队长](processed_data/queue_validation_comparison.csv) · [14 次计时](processed_data/wait_validation_comparison.csv) · [7 个计数窗口](processed_data/split_validation_comparison.csv) · [上版对照](processed_data/baseline_reference_20261213.csv) · [16 组结果](processed_data/arena_multi_rep_results.csv)
 
-[现场拟合图](report/figures/fig1_validation_queue_and_wait.png) · [五方案图](report/figures/fig2_scenario_kpi_comparison.png) · [闸机图](report/figures/fig3_gate_utilization_balance.png) · [压力测试](report/figures/fig4_sensitivity_and_stress.png) · [后段计时与分流](report/figures/fig5_observation_checks.png) · [转入敏感性](report/figures/fig6_campus_rerouting.png)
+[现场拟合图](report/figures/fig1_validation_queue_and_wait.png) · [五方案图](report/figures/fig2_scenario_kpi_comparison.png) · [闸机图](report/figures/fig3_gate_utilization_balance.png) · [压力测试](report/figures/fig4_sensitivity_and_stress.png) · [后段计时与分流](report/figures/fig5_observation_checks.png) · [转入敏感性](report/figures/fig6_campus_rerouting.png) · [阈值寻优](report/figures/fig7_threshold_optimization.png)
+
+**阈值寻优与原生工具复核**。运行 `python scripts/08_threshold_optimization.py` 在 S4 上扫描 6 组 `(Ctrl_TidalOpen, Ctrl_TidalClose)`（`(20,10)/(30,10)/(30,15)/(40,15)/(50,20)/(60,25)`，各 30 次重复），汇总于 [pan_threshold_optimization.csv](processed_data/pan_threshold_optimization.csv)。在师生平均等待 ≤ 5.0 s 且 >30s ≤ 2.0% 约束下，`(20,10)`（5.16 s）与 `(30,10)`（5.05 s）越线，`(40,15)` 在统计无显著差异的游客等待（2.57 ± 0.05 min）下取得最低师生等待（4.92 s）与最低 >30s 占比（1.91%）。原生 Arena Input Analyzer（[校园刷卡拟合](report/figures/arena_input_analyzer.png)，`1 + LOGN(5.6, 4.7)`，SqErr 0.0021，Chi-Sq p>0.75）与 Output Analyzer（[S0 vs S4 配对 t 检验](report/figures/arena_output_analyzer.png)，差值 `1.64 ± 0.062 min`，拒绝 H0）已完成实机复核；独立运行 `Pan.exe`/`siman.exe` 执行完整 3 子模型 `.p` 文件会触发学生版 `19156:BBLORK` 元素数限制，故以 Arena COM 等价执行相同控制变量矩阵。
+
+**英文答辩材料**。运行 `python scripts/09_make_slide_assets.py` 与 `python scripts/10_build_slides_pptx.py` 可复现 12 页英文答辩 PPT [WestGate_Simulation_Optimization_EN.pptx](slides/WestGate_Simulation_Optimization_EN.pptx)（含 [三屏打点器展示图](report/figures/field_timer_tool.png)、原生工具截图与双阶段现场 Arena 演示过渡页），配套 10 分钟逐字英文稿（含难词中文注音）与 5 分钟 Q&A 速查表见 [presentation_script_en.md](slides/presentation_script_en.md)。
 
 ## 4. 复现
 

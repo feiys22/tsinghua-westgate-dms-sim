@@ -11,7 +11,6 @@
 
 | Term | IPA | 中文释义 |
 |---|---|---|
-| **turnstile** | `/ˈtɜːrnstaɪl/` | 旋转闸机 |
 | **hysteresis** | `/ˌhɪstəˈriːsɪs/` | 滞回（防抖开闭机制） |
 | **non-preemptive** | `/ˌnɒn priːˈemptɪv/` | 非抢占式 |
 | **Kolmogorov-Smirnov** | `/ˌkɒlməˈɡɒrɒf ˈsmɪərnɒf/` | K-S 拟合优度检验 |
@@ -37,7 +36,7 @@ Today our group is presenting **Tsinghua West Gate: Queue Simulation and Optimiz
 
 ### Slide 2 · Weekend Contrast & Why Simulation *(0:20 – 1:15, ~55 sec)*
 This project actually started from a real observation in my own weekend routine.  
-Every weekend, when I head out through the West Gate for my part-time job, I see the exact same contrast. On the visitor side, over 260 tourists are packed along the sidewalk, waiting nearly 19 minutes during the early peak. Yet just a few meters away, at the campus turnstiles (`/ˈtɜːrnstaɪl/` 旋转闸机), students and faculty walk straight through in 3.5 seconds — and Campus Lane 2 is only 23 percent utilized.
+Every weekend, when I head out through the West Gate for my part-time job, I see the exact same contrast. On the visitor side, over 260 tourists are packed along the sidewalk, waiting nearly 19 minutes during the early peak. Yet just a few meters away, at the campus gates, students and faculty walk straight through in 3.5 seconds — and Campus Lane 2 is only 23 percent utilized.
 
 So when this term project was announced, I immediately thought: **can we borrow that idle campus capacity to relieve the tourist queue, without slowing down students and faculty?**
 
@@ -49,7 +48,7 @@ Why do we need discrete-event simulation instead of analytical M/M/c formulas? B
 To capture clean, synchronized field data, we didn't rely on pen and paper. With the help of AI, we built this custom mobile web timer tailored specifically to the West Gate layout.
 
 It supports three observers working simultaneously across three tabs:
-- **Tab 1** times the three visitor turnstiles and runs five-minute split counts;
+- **Tab 1** times the three visitor gates and runs five-minute split counts;
 - **Tab 2** logs batch arrivals, five-minute queue snapshots, and individual wait-time trackers;
 - **Tab 3** records campus arrivals, campus gate service times, and the photo plaza flow.
 
@@ -59,7 +58,7 @@ Every tap logs a millisecond timestamp directly to CSV. During a Sunday peak fro
 
 ### Slide 4 · Input Analysis via Arena Input Analyzer *(2:10 – 2:55, ~45 sec)*
 Next, we imported our cleaned samples into **Arena Input Analyzer**.  
-On the left is the native Input Analyzer fit for the campus turnstile across 117 observations: a shifted Lognormal distribution `1 + LOGN(5.6, 4.7)`, with a square error of **0.0021**, Chi-Square p-value above **0.75**, and Kolmogorov-Smirnov (`/ˌkɒlməˈɡɒrɒf ˈsmɪərnɒf/` K-S 检验) p-value above **0.15**.  
+On the left is the native Input Analyzer fit for the campus gate across 117 observations: a shifted Lognormal distribution `1 + LOGN(5.6, 4.7)`, with a square error of **0.0021**, Chi-Square p-value above **0.75**, and Kolmogorov-Smirnov (`/ˌkɒlməˈɡɒrɒf ˈsmɪərnɒf/` K-S 检验) p-value above **0.15**.  
 On the right, our Middle and Right visitor gates fit Gamma and Lognormal distributions, all passing K-S tests with p-values above 0.35.
 
 Following the simulation life-cycle framework, we organized our structural, operational, and numerical data, and set a clear scope boundary: the North Exit is excluded, and the photo plaza runs on an isolated random stream — Stream 9 — so it never perturbs (`/pərˈtɜːrb/` 扰动) our queuing KPIs.
@@ -92,7 +91,7 @@ Of course, as emphasized in class, we never draw conclusions from a single anima
 ---
 
 ### Slide 7 · Multi-Strategy Improvement Design *(5:00 – 5:45, ~45 sec)*
-Seeing those bottlenecks live, we designed **three low-cost operational levers** — requiring zero new turnstiles or construction:
+Seeing those bottlenecks live, we designed **three low-cost operational levers** — requiring zero new gates or construction:
 - **S1, Pre-Entry ID Reminder**: App pop-ups and queue prompts so visitors have IDs ready before the scanner — modeled as a 10 percent scan-time reduction, and tested across 5 and 15 percent.
 - **S2, Active Lane Guidance**: Ground arrows and staff cueing to enforce strict shortest-lane routing across Middle and Right gates.
 - **S3, Dynamic Gate Sharing**: Borrowing Campus Lane 2 during visitor surges via a hysteresis (`/ˌhɪstəˈriːsɪs/` 滞回) switch — **open at 40 visitors, close at 15** — while strictly enforcing non-preemptive (`/ˌnɒn priːˈemptɪv/` 非抢占式) campus priority.
@@ -127,7 +126,7 @@ Look at Panel A and Panel B:
 Now let's watch our optimized **S4 Combined** model run live and compare it directly with S0.
 
 > **[ACTION: `Alt+Tab` → Arena `WestGate_S4_Combined.doe` → Press `Go`]**
-- **[Key `1` — Peak Surge, Q ≥ 40]**: Right at peak, notice the **orange sharing lamp** beneath the Shared lane lights up, and visitors smoothly branch along the purple `"When open"` path into the Shared turnstile while campus users retain priority.
+- **[Key `1` — Peak Surge, Q ≥ 40]**: Right at peak, notice the **orange sharing lamp** beneath the Shared lane lights up, and visitors smoothly branch along the purple `"When open"` path into the Shared gate while campus users retain priority.
 - **[Key `1` — Auto Close, Q ≤ 15]**: Fast-forwarding past the peak, once the sidewalk queue drops to 15, the lamp switches back to **gray** — closing sharing automatically so Campus Lane 2 returns exclusively to students and faculty.
 - **[Key `2` — Tsinghua Purple Dashboard]**: On the S4 dashboard, you can watch queue dissipation (`/ˌdɪsɪˈpeɪʃən/` 消散) speed up dramatically, with the live `SHARING` lamp and `Open ≥ 40 / Close ≤ 15` controls bound directly to our model variables.
 

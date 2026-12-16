@@ -127,7 +127,7 @@
 [现场拟合图](report/figures/fig1_validation_queue_and_wait.png) · [五方案图](report/figures/fig2_scenario_kpi_comparison.png) · [闸机图](report/figures/fig3_gate_utilization_balance.png) · [压力测试](report/figures/fig4_sensitivity_and_stress.png) · [后段计时与分流](report/figures/fig5_observation_checks.png) · [转入敏感性](report/figures/fig6_campus_rerouting.png) · [阈值寻优](report/figures/fig7_threshold_optimization.png)
 
 - 阈值寻优：`scripts/08_threshold_optimization.py` 产出 [pan_threshold_optimization.csv](processed_data/pan_threshold_optimization.csv) 与 [fig7_threshold_optimization.png](report/figures/fig7_threshold_optimization.png)（6 组阈值 × 30 次重复，锁定 `(40,15)` 为师生 ≤ 5.0 s / >30s ≤ 2.0% 约束下最优）。实测确认 Arena 16.20 学生版独立 `Pan.exe`/`siman.exe` 运行完整 3 子模型 `.p` 会触发 `19156:BBLORK` 元素限额，而 `Arena.exe` 内 COM 批量运行不超限（`DemoLimitsExceeded = False`）。
-- 原生工具与答辩材料：[arena_input_analyzer.png](report/figures/arena_input_analyzer.png)、[arena_output_analyzer.png](report/figures/arena_output_analyzer.png)、[field_timer_tool.png](report/figures/field_timer_tool.png)；英文 PPT 由 `scripts/09_make_slide_assets.py` + `scripts/10_build_slides_pptx.py` 生成于 [WestGate_Simulation_Optimization_EN.pptx](slides/WestGate_Simulation_Optimization_EN.pptx)，逐字英文演讲稿（含难词中文注音）与 Q&A 速查见 [presentation_script_en.md](slides/presentation_script_en.md)。
+- 原生工具与答辩材料：[arena_input_analyzer.png](report/figures/arena_input_analyzer.png)、[arena_output_analyzer.png](report/figures/arena_output_analyzer.png)、[field_timer_tool.png](report/figures/field_timer_tool.png)；英文 PPT 由 `scripts/09_make_slide_assets.py` + `scripts/10_build_slides_pptx.py` 生成于 [WestGate_Simulation_Optimization_EN.pptx](slides/WestGate_Simulation_Optimization_EN.pptx)，逐字英文演讲稿（含生僻术语 IPA 国际音标与中文释义）与 Q&A 速查见 [presentation_script_en.md](slides/presentation_script_en.md)。
 
 ### 关键文件
 
@@ -175,6 +175,6 @@
 
 - [x] 使用 Input Analyzer 复核拟合（`arena_input_analyzer.png`），并在 Output Analyzer 对比同单位等待指标（`arena_output_analyzer.png`，Paired-t `1.64 ± 0.062 min`，拒绝 H0）。
 - [x] 按 PAN 控制变量扫参方法完成 6 组共享阈值矩阵（30 次重复，`pan_threshold_optimization.csv` + `fig7_threshold_optimization.png`），记录独立 `Pan.exe`/`siman.exe` 的学生版 `19156:BBLORK` 边界。
-- [x] 完成 12 页英文答辩 PPT（`slides/WestGate_Simulation_Optimization_EN.pptx`，已通过 `officecli validate` 与 0-issue 视觉检查）与 10 分钟英文逐字演讲稿（含中文注音及 5 分钟 Q&A，`slides/presentation_script_en.md`）。
+- [x] 完成 12 页英文答辩 PPT（`slides/WestGate_Simulation_Optimization_EN.pptx`，已通过 `officecli validate` 与 0-issue 视觉检查）与 10 分钟英文逐字演讲稿（含生僻术语 IPA 音标及 5 分钟 Q&A，`slides/presentation_script_en.md`）。
 - [ ] 补充早峰独立观测（如有条件），重点核查 13:22 前后的放行变化、队长计数范围和右道空闲时间。
 - [ ] 完成最终课程报告正文（2027-01-03 23:59 前连同 `.doe` 与 PPT 提交网络学堂）。不要把仿真假设、预测或校准误差当成现场验证结果。

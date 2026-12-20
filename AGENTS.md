@@ -175,7 +175,7 @@
 
 - [x] 使用 Input Analyzer 复核拟合（`arena_input_analyzer.png`），并在 Output Analyzer 对比同单位等待指标（`arena_output_analyzer.png`，Paired-t `1.64 ± 0.062 min`，拒绝 H0）。
 - [x] 按 PAN 控制变量扫参方法完成 6 组共享阈值矩阵（30 次重复，`pan_threshold_optimization.csv` + `fig7_threshold_optimization.png`，确认 `(30,15)–(60,25)` 平稳平台期并给出 `(40,15)` 工程选型），记录独立 `Pan.exe`/`siman.exe` 的学生版 `19156:BBLORK` 边界。
-- [x] 完成 12 页英文答辩 PPT（`slides/WestGate_Simulation_Optimization_EN.pptx`，已通过 `officecli validate` 与 0-issue 视觉检查）与 10 分钟英文逐字演讲稿（含生僻术语 IPA 音标及 5 分钟 Q&A，`slides/presentation_script_en.md`）。
+- [x] 完成 14 页英文答辩 PPT（`slides/WestGate_Simulation_Optimization_EN.pptx`，适配 15 分钟总时长，独立拆分局限性页与致谢/Q&A 页，已通过 `officecli validate` 与 0-issue 视觉检查）与英文逐字演讲稿（含生僻术语 IPA 音标及 7 题 Q&A，`slides/presentation_script_en.md`）。
 - [x] 完成中文最终课程报告正文（`report/清华大学西门周末排队系统仿真与优化研究报告.md` 与 `report/清华大学西门周末排队系统仿真与优化研究报告.docx`，完整披露同日校准边界、13:17 与后段通过人数剩余偏差及 0.55 描述性倍率边界）。
 - [ ] 补充早峰独立观测（如有条件），重点核查 13:22 前后的放行变化、队长计数范围和右道空闲时间。
 - [ ] 2026-12-30 完成全英文小组答辩，2027-01-03 23:59 前将最终报告（`.docx`）、两份 Arena 模型（`.doe`）与英文 PPT 提交网络学堂。

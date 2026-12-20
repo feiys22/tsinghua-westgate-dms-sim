@@ -141,7 +141,7 @@ def plot_pareto(results):
         "axes.linewidth": 0.9,
     })
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 4.4), dpi=220)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.6, 4.15), dpi=220)
     fig.patch.set_facecolor("#FCFCF9")
 
     labels = [f"({r['open_threshold']},{r['close_threshold']})" for r in results]
@@ -160,17 +160,18 @@ def plot_pareto(results):
     ax1.set_facecolor("#FCFCF9")
     colors = ["#56217C" if i == best_idx else ("#007D70" if ok else "#A7B2A7") for i, ok in enumerate(feasible)]
     bars = ax1.bar(x, vis, width=0.56, color=colors, edgecolor="none", zorder=3)
-    ax1.errorbar(x, vis, yerr=vis_hw, fmt="none", ecolor="#183A39", elinewidth=1.4, capsize=4, zorder=4)
+    ax1.errorbar(x, vis, yerr=vis_hw, fmt="none", ecolor="#183A39", elinewidth=1.5, capsize=4, zorder=4)
     for i, (b, v) in enumerate(zip(bars, vis)):
         weight = "bold" if i == best_idx else "normal"
         col = "#56217C" if i == best_idx else "#183A39"
         ax1.text(b.get_x() + b.get_width() / 2, v + vis_hw[i] + 0.035, f"{v:.2f}",
-                 ha="center", va="bottom", fontsize=9.5, fontweight=weight, color=col)
+                 ha="center", va="bottom", fontsize=10.2, fontweight=weight, color=col)
     ax1.set_xticks(x)
-    ax1.set_xticklabels(labels, fontsize=9.5, color="#183A39")
-    ax1.set_xlabel("Dynamic Sharing Thresholds (Open, Close)", fontsize=10, color="#183A39", labelpad=6)
-    ax1.set_ylabel("Avg. Visitor Sidewalk Wait (min)", fontsize=10, color="#183A39")
-    ax1.set_title("A. Visitor Wait Across Threshold Matrix (30 Reps, 95% CI)", fontsize=10.8, fontweight="bold", color="#183A39", pad=10)
+    ax1.set_xticklabels(labels, fontsize=10.2, color="#183A39")
+    ax1.tick_params(axis="y", labelsize=9.5)
+    ax1.set_xlabel("Dynamic Sharing Thresholds (Open, Close)", fontsize=10.5, color="#183A39", labelpad=6)
+    ax1.set_ylabel("Avg. Visitor Sidewalk Wait (min)", fontsize=10.5, color="#183A39")
+    ax1.set_title("A. Visitor Wait Across Threshold Matrix (30 Reps, 95% CI)", fontsize=11.4, fontweight="bold", color="#183A39", pad=10)
     ax1.set_ylim(2.2, 2.82)
     ax1.grid(axis="y", linestyle="--", alpha=0.4, color="#C5D0C9", zorder=0)
     ax1.spines["top"].set_visible(False)
@@ -179,23 +180,24 @@ def plot_pareto(results):
     # Panel B: Campus Avg. Wait with 95% CI (transparent overlap across flat plateau)
     ax2.set_facecolor("#FCFCF9")
     bars2 = ax2.bar(x, camp, width=0.56, color=colors, edgecolor="none", zorder=3)
-    ax2.errorbar(x, camp, yerr=camp_hw, fmt="none", ecolor="#183A39", elinewidth=1.4, capsize=4, zorder=4)
-    ax2.axhline(5.0, color="#C36532", linestyle="--", linewidth=1.4, zorder=2, label="Reference Target (5.0 s)")
+    ax2.errorbar(x, camp, yerr=camp_hw, fmt="none", ecolor="#183A39", elinewidth=1.5, capsize=4, zorder=4)
+    ax2.axhline(5.0, color="#C36532", linestyle="--", linewidth=1.5, zorder=2, label="Reference Target (5.0 s)")
     ax2.axvspan(1.55, 5.45, color="#E8F4F1", alpha=0.55, zorder=0, label="Flat Plateau (Overlapping 95% CIs)")
-    ax2.legend(frameon=True, facecolor="white", edgecolor="#D9D8CE", fontsize=8.1, loc="upper right")
+    ax2.legend(frameon=True, facecolor="white", edgecolor="#D9D8CE", fontsize=8.8, loc="upper right")
 
     for i, (b, c, hw, p30) in enumerate(zip(bars2, camp, camp_hw, o30)):
         weight = "bold" if i == best_idx else "normal"
         col = "#56217C" if i == best_idx else ("#923B3B" if not feasible[i] else "#183A39")
         ax2.text(b.get_x() + b.get_width() / 2, c + hw + 0.045, f"{c:.2f}s\n({p30:.2f}%)",
-                 ha="center", va="bottom", fontsize=8.4, fontweight=weight, color=col)
+                 ha="center", va="bottom", fontsize=9.1, fontweight=weight, color=col)
 
     ax2.set_xticks(x)
-    ax2.set_xticklabels(labels, fontsize=9.5, color="#183A39")
-    ax2.set_xlabel("Dynamic Sharing Thresholds (Open, Close)", fontsize=10, color="#183A39", labelpad=6)
-    ax2.set_ylabel("Avg. Campus Wait (sec) & >30s Share", fontsize=10, color="#183A39")
-    ax2.set_title("B. Campus Wait & >30s Risk (30 Reps, 95% CI)", fontsize=10.6, fontweight="bold", color="#183A39", pad=10)
-    ax2.set_ylim(4.15, 6.08)
+    ax2.set_xticklabels(labels, fontsize=10.2, color="#183A39")
+    ax2.tick_params(axis="y", labelsize=9.5)
+    ax2.set_xlabel("Dynamic Sharing Thresholds (Open, Close)", fontsize=10.5, color="#183A39", labelpad=6)
+    ax2.set_ylabel("Avg. Campus Wait (sec) & >30s Share", fontsize=10.5, color="#183A39")
+    ax2.set_title("B. Campus Wait & >30s Risk (30 Reps, 95% CI)", fontsize=11.4, fontweight="bold", color="#183A39", pad=10)
+    ax2.set_ylim(4.15, 6.12)
     ax2.grid(axis="y", linestyle="--", alpha=0.4, color="#C5D0C9", zorder=0)
     ax2.spines["top"].set_visible(False)
     ax2.spines["right"].set_visible(False)

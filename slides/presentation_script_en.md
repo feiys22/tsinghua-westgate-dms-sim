@@ -1,7 +1,7 @@
-# English Presentation Script & Q&A Guide (10 min + 5 min Q&A)
+# English Presentation Script & Q&A Guide (15 min Total: ~10 min Talk + 5 min Q&A)
 
-> **Deck**: [WestGate_Simulation_Optimization_EN.pptx](WestGate_Simulation_Optimization_EN.pptx) (12 Slides)  
-> **Target Pace**: ~120 words/min → **~8.5 min speaking + ~1.5 min live Arena switching = 10.0 min total**  
+> **Deck**: [WestGate_Simulation_Optimization_EN.pptx](WestGate_Simulation_Optimization_EN.pptx) (14 Slides)  
+> **Total Slot (15 min)**: ~8.5 min speaking + ~1.7 min live Arena demos = **~10.2 min presentation**, leaving **~4.8 min Q&A** (with Slide 14 cleanly displayed during Q&A).  
 > **Annotation Rule**: Only specialized, uncommon, or easily mispronounced terms carry inline **IPA phonetic transcription + brief Chinese meaning** (e.g., `hysteresis /ˌhɪstəˈriːsɪs/ 滞回`).  
 > **Pre-Stage Prep**: Open both `WestGate_S0_Baseline.doe` and `WestGate_S4_Combined.doe` in Arena beforehand, set a smooth run speed, and keep `Alt+Tab` ready.
 
@@ -140,16 +140,31 @@ On the right, switching to stochastic (`/stəˈkæstɪk/` 随机的) 5-minute ar
 
 ---
 
-### Slide 12 · Zero-Hardware Rollout & Conclusions *(9:25 – 10:00, ~35 sec)*
-For West Gate security managers, S4 requires **zero new hardware**:
-1. Mark two stanchion (`/ˈstæntʃən/` 排队护栏) lines at the **40-person** and **15-person** sidewalk points — guards flip the `Shared` sign by sight, no sensors needed;
-2. Add an ID-ready pop-up in the booking app plus brief queue audio prompts;
+### Slide 12 · Zero-Hardware Rollout & Core Impact *(9:15 – 9:55, ~40 sec)*
+Pulling everything together: on **Sunday replay**, S4 cuts visitor wait by **39 percent** (`4.21 → 2.57 min`) while keeping campus access at **4.92 seconds** (`1.91% > 30s`). Under the **1.3× surge stress test**, it cuts end-of-period backlog by **91 percent** (`324 → 30 people`).
+
+Best of all, **Phase 1 requires zero new hardware**:
+1. Mark two stanchion (`/ˈstæntʃən/` 排队护栏) lines at the **40-person** and **15-person** sidewalk points — guards flip the `"Shared (Campus Priority)"` sign by sight, with no electronic counters needed;
+2. Add an ID-ready pop-up 30 minutes before entry plus a 5-second queue audio prompt;
 3. Place ground arrows at the queue head to split Middle and Right traffic evenly.
 
-In summary, on **Sunday replay**, S4 cuts visitor wait by **39 percent** (`4.21 → 2.57 min`) while keeping campus access at **4.92 seconds**; under the **1.3× holiday surge stress test**, it slashes end-of-period backlog by **91 percent** (`324 → 30 people`).  
-We are also candid (`/ˈkændɪd/` 坦诚的) about our boundaries: our `0.55` recovery factor is a descriptive same-day calibration rather than observed scanner speedup, late-window pass counts retain a gap, and Saturday campus rates and the 10% reroute share are scenario assumptions. An independent peak-day check and a weekend field pilot of the 40/15 sign are the natural next steps.
+As an optional **Phase 2 software extension**, Campus Security could also unify host-booking and official-booking checks at the visitor gates — eliminating roughly 26 to 77 misrouted second-queue trips per peak while keeping dedicated campus lanes intact.
 
-Thank you very much! We welcome your questions — and we can also pull up our Arena flowchart or models live for Q&A.
+---
+
+### Slide 13 · Limitations, Method Boundaries & Next Steps *(9:55 – 10:30, ~35 sec)*
+Before concluding, we want to be candid (`/ˈkændɪd/` 坦诚的) about our model boundaries:
+1. **Same-day calibration is not independent validation**: our `0.55` recovery factor describes Sunday's queue dissipation rather than observed scanner speedup, and gaps remain at the 13:17 snapshot (`209 vs. 262`) and late-window pass counts (`267 vs. ~379`).
+2. **Cross-day and scenario assumptions**: campus and photo flows were sampled on Saturday, while S1's 10% gain, S0 lane bias, and the 10% denied-reroute share are scenario assumptions bounded by our sensitivity runs.
+3. **Tool boundary**: Arena Student Edition's standalone `Pan.exe` hits limit `19156:BBLORK` on our 3-submodel `.p` file, so we ran the identical PAN control sweep via Arena COM (`DemoLimitsExceeded = False`).
+
+Our concrete next steps are an independent peak-day count across 13:15–13:35 and a low-risk weekend field pilot of the 40/15 flip-sign.
+
+---
+
+### Slide 14 · Thank You & Live Q&A *(10:30 – 15:00 · Closing + ~4.5 min Q&A)*
+Thank you very much for listening!  
+We welcome your questions — both `S0 Baseline` and `S4 Combined` are open live in Arena right now, so we can pull up the 2D stage, dashboard, flowchart, or gate zoom at any time.
 
 ---
 
@@ -172,3 +187,6 @@ Thank you very much! We welcome your questions — and we can also pull up our A
 
 ### Q6. Your animation looks polished — can we judge S4 just by watching the animation?
 > Definitely not. As Lecture 13 warns — *"don't trust animation too much"* — an animation shows only one stochastic (`/stəˈkæstɪk/` 随机的) sample path. We use the 2D animation to check routing intuition and communicate clearly with non-technical stakeholders like West Gate security, while every quantitative claim and policy decision rests strictly on **30-replication means, 95% confidence intervals, and Output Analyzer Paired-t tests**.
+
+### Q7. Why not let host-booked visitors pass directly at visitor gates, or merge campus and visitor lanes completely?
+> Two reasons. First, merging all lanes completely would break Tsinghua's policy priority of fast, predictable campus access — our S4 semi-pooled design (one dedicated campus lane + one priority-protected shared lane) already captures most pooling benefits while holding campus wait under 5 seconds. Second, allowing host-booked visitors to pass at visitor gates requires backend verification software integration; our sensitivity runs (10% vs. 30% reroute) show eliminating reroutes changes overall mean wait by under 0.2 seconds, so we kept Phase 1 strictly zero-hardware/zero-software and documented booking unification as a clean Phase 2 UX upgrade (Slide 12).

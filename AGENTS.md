@@ -1,6 +1,6 @@
 # 清华大学西门周末排队系统仿真（DMS 2026 秋小组大作业）· 项目与 Agent 协作指南
 
-> **最后更新**：2026-12-16
+> **最后更新**：2026-12-21
 > 本文档面向本组同学及后续接手的 AI Agent，记录项目第一性原理研究框架、当前已验证的仓库资产、DMS-12 模块化升级与公平排队规则、Arena 16.20 自动化工程硬经验，以及答辩前的收尾清单。
 
 ---
@@ -172,6 +172,8 @@
 ---
 
 ## 5. 后续交付
+
+- [x] 更新现场答辩材料。[英文答辩 PPT](slides/WestGate_Defense_Ornate_Refined_EN.pptx) · [中文讲解稿](slides/WestGate_Script_ZH.docx) · [英文逐页讲稿](slides/WestGate_Script_EN.docx)。18 页主讲加 6 页隐藏附录，手动翻页。按组内排练安排，展示 15 分钟，另留 5 分钟问答。展示含两次 Arena 实机演示，共 4 分 15 秒。第 9 页演示 S0（05:35–07:35），第 11 页演示 S4（08:25–10:40）。上台前打开两个模型，讲稿绿色文字为操作提示，PPT 备注与英文口播同步。第 18 页停留答疑。正文页脚或第 18 页可跳转到第 19–24 页，依次为输入拟合、配对检验、校准、五方案、阈值与敏感性。Back 回到上个页面，Q&A 回第 18 页。原 09、10 脚本及 Markdown 讲稿对应旧版 14 页 PPT。
 
 - [x] 使用 Input Analyzer 复核拟合（`arena_input_analyzer.png`），并在 Output Analyzer 对比同单位等待指标（`arena_output_analyzer.png`，Paired-t `1.64 ± 0.062 min`，拒绝 H0）。
 - [x] 按 PAN 控制变量扫参方法完成 6 组共享阈值矩阵（30 次重复，`pan_threshold_optimization.csv` + `fig7_threshold_optimization.png`，确认 `(30,15)–(60,25)` 平稳平台期并给出 `(40,15)` 工程选型），记录独立 `Pan.exe`/`siman.exe` 的学生版 `19156:BBLORK` 边界。

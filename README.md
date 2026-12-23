@@ -2,7 +2,9 @@
 
 **Balancing Visitor Queues and Campus Access at Tsinghua West Gate**
 
-清华大学《数据建模与仿真分析》2026 秋小组项目 · 2026-12-15 更新
+清华大学《数据建模与仿真分析》2026 秋小组项目 · 2026-12-21 更新
+
+**现场答辩材料**　[英文答辩 PPT](slides/WestGate_Defense_Ornate_Refined_EN.pptx) · [中文讲解稿](slides/WestGate_Script_ZH.docx) · [英文逐页讲稿](slides/WestGate_Script_EN.docx)。18 页主讲加 6 页隐藏附录，手动翻页。按组内排练安排，展示 15 分钟，另留 5 分钟问答。展示含两次 Arena 实机演示，共 4 分 15 秒。第 9 页演示 S0（05:35–07:35），第 11 页演示 S4（08:25–10:40）。上台前打开两个模型，讲稿绿色文字为操作提示，PPT 备注与英文口播同步。第 18 页停留答疑。正文页脚或第 18 页可跳转到第 19–24 页，依次为输入拟合、配对检验、校准、五方案、阈值与敏感性。Back 回到上个页面，Q&A 回第 18 页。原 09、10 脚本及 Markdown 讲稿对应旧版 14 页 PPT。
 
 ## 1. 打开模型
 

@@ -4,7 +4,7 @@
 
 清华大学《数据建模与仿真分析》2026 秋小组项目 · 2026-12-26 更新
 
-**2026-12-26 正式研究报告与边界压力测试同步升级**　[中文报告 Word（29 页正式版）](report/清华大学西门周末排队系统仿真与优化研究报告.docx) · [Markdown](report/清华大学西门周末排队系统仿真与优化研究报告.md) · [英文答辩 PPT（10 分钟版）](slides/WestGate_Defense_Ornate_Refined_EN.pptx) · [中文答辩手册](slides/WestGate_Script_ZH.docx) · [极简英文讲稿](slides/WestGate_Script_EN.docx)。两版 `.doe` 模型与 31 组主实验保持不变；新增 `scripts/18_stress_test.py` 补充 26 组（780 轮）客流压力与策略边界测试（`processed_data/policy_stress.csv`），并将中文研究报告重构为 7 章正式清华学术版（纯黑宋体/黑体排版、单页目录、原生 Word OMML 公式、标准三线表与 14 幅学术图）。
+**2026-12-26 正式研究报告、压力测试与双人答辩材料同步升级**　[中文报告 Word（29 页正式版）](report/清华大学西门周末排队系统仿真与优化研究报告.docx) · [Markdown](report/清华大学西门周末排队系统仿真与优化研究报告.md) · [英文答辩 PPT（10 分钟柔化版）](slides/WestGate_Defense_Ornate_Refined_EN.pptx) · [双人英文讲稿（含中文实机提醒与 12 题 Q&A）](slides/WestGate_Script_EN.docx) · [双人中文协调手册](slides/WestGate_Script_ZH.docx)。两版 `.doe` 模型与 31 组主实验保持不变；新增 `scripts/18_stress_test.py` 补充 26 组（780 轮）客流压力与策略边界测试（`processed_data/policy_stress.csv`），中文报告重构为 7 章正式清华学术版，并基于 `officecli` 全面重制柔化圆角英文答辩 PPT 与双人接力讲稿（`scripts/19`–`21`）。
 
 ## 1. 打开模型
 
@@ -80,6 +80,9 @@ python scripts/18_stress_test.py
 python scripts/07_verify_delivery.py --reports
 python scripts/17_make_report.py
 python scripts/11_build_report_docx.py
+python scripts/19_make_slide_charts_v2.py
+python scripts/20_build_defense_pptx_v2.py
+python scripts/21_build_defense_scripts_v2.py
 ```
 
 - 14 仅在 `processed_data/_tmp_global/` 运行批量模型。程序中断且代码和输入未变时可加 `--resume`。15 用队长和窗口人数单独复核 70% 的设定，验证每轮回放、排队守恒和原生等待数据，输出 `policy_*`。16 复用现状模型的内嵌图槽，检查八项首轮统计、动画对象和学生版额度后才发布。13 的周六缓存位于 `processed_data/_tmp_counts/`。07 加 `--reports` 需要本机本次产生的输出。
@@ -88,6 +91,9 @@ python scripts/11_build_report_docx.py
 
 ## 4. 交付进度
 
-**2026-12-24 同步版答辩材料（10 分钟展示 + 5 分钟问答）**　[英文答辩 PPT](slides/WestGate_Defense_Ornate_Refined_EN.pptx) · [中文答辩手册与讲稿](slides/WestGate_Script_ZH.docx) · [极简英文逐字稿](slides/WestGate_Script_EN.docx)。10 页主讲加 6 页隐藏附录（A1–A6，第 11–16 页），手动翻页，沿用清华紫金 Ornate 风格。上台前打开 `WestGate_Baseline.doe` 与 `WestGate_Optimized.doe`。第 6 页一次切屏连续实机演示（共 2 分钟：先看 Baseline 45 秒，再看 Full Sharing 75 秒）。PPT 备注与极简英文口播（834 词，数字全部英文全拼）完全同步。第 10 页停留答疑，正文页脚或第 10 页可一键跳转第 11–16 页附录，右上角 Back 回原页、Q&A 回第 10 页。原 09、10 脚本及 Markdown 讲稿对应旧版 14 页 PPT。
+**2026-12-26 双人答辩材料升级版（10 分钟展示 + 5 分钟问答）**　[英文答辩 PPT（柔化圆角版）](slides/WestGate_Defense_Ornate_Refined_EN.pptx) · [双人英文讲稿（含中文实机提醒与 12 题 Q&A）](slides/WestGate_Script_EN.docx) · [双人中文协调手册](slides/WestGate_Script_ZH.docx)。
+- **PPT 设计与结构**：10 页主讲 + 6 页隐藏附录（A1–A6，第 11–16 页），采用柔和浅暖底圆角清华紫金风格，完整保留手机三端打点器、Arena Animate 2D 实机运行图、Input Analyzer 与 Output Analyzer 原生窗口；叙事按「背景现状 → 数据采集与 Input Analyzer → 实机演示 1（Baseline）→ 基线诊断与验证 → 优化方向（Process Analyzer）→ 实机演示 2（Full Sharing）→ 优化结果与 Output Analyzer → 压力测试边界与三步落地 → 总结与 Q&A Hub」展开；正文页脚与第 10 页支持点击跳转附录 A1–A6，右上角 `← Back` 回原页、`Q&A Hub` 回第 10 页。
+- **双人分工与实机演示**：全团视角重写，由 **Speaker A（第 1–5 页，0:00–4:15）** 与 **Speaker B（第 6–10 页，4:15–9:30）** 接力，英文口播共 **936 词**（与 PPT 备注 1:1 同步，预留 30 秒缓冲）；上台前后台打开 `WestGate_Baseline.doe` 与 `WestGate_Optimized.doe`，分两段穿插约 **2 分钟**实机演示（第 4 页 Baseline ~50 s + 第 7 页 Full Sharing ~60 s），讲稿内嵌中文提醒标明热键 `1 2 3 4 5` 切换与「先加速 `>` 看宏观趋势、再放慢 `<` 切热键 5 看闸机细节」手法，并附 12 题直白硬核 Q&A（含 70% 中道偏置现场体感、关键假设敏感性与 780 轮客流切换边界）。
+- **复现脚本**：`scripts/19_make_slide_charts_v2.py`、`scripts/20_build_defense_pptx_v2.py`、`scripts/21_build_defense_scripts_v2.py`（基于 `officecli` 生成并均通过 `validate` 与 0-issue 检查；旧 `09`、`10` 脚本及 Markdown 讲稿仅作存档）。
 
 [课程要求](docs/DMS-Final_Project_Requirements-2026.pdf) · [协作指南](AGENTS.md)。2026-12-30 英文答辩，2027-01-03 23:59 前提交报告、模型和英文 PPT。实质调整请同步更新两份说明。

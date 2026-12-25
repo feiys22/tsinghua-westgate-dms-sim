@@ -2,9 +2,9 @@
 
 **Balancing Visitor Queues and Campus Access at Tsinghua West Gate**
 
-清华大学《数据建模与仿真分析》2026 秋小组项目 · 2026-12-24 更新
+清华大学《数据建模与仿真分析》2026 秋小组项目 · 2026-12-26 更新
 
-**2026-12-24 模型、报告与答辩材料同步更新**　[中文报告 Word](report/清华大学西门周末排队系统仿真与优化研究报告.docx) · [Markdown](report/清华大学西门周末排队系统仿真与优化研究报告.md) · [英文答辩 PPT（10 分钟版）](slides/WestGate_Defense_Ornate_Refined_EN.pptx) · [中文答辩手册](slides/WestGate_Script_ZH.docx) · [极简英文讲稿](slides/WestGate_Script_EN.docx)。两版师生均优先选空闲闸机。优化版的黄鸭只表示无预约者，全部走侧门离场。答辩材料已按 10 分钟展示 + 5 分钟问答同步至最新模型与数据。
+**2026-12-26 正式研究报告与边界压力测试同步升级**　[中文报告 Word（29 页正式版）](report/清华大学西门周末排队系统仿真与优化研究报告.docx) · [Markdown](report/清华大学西门周末排队系统仿真与优化研究报告.md) · [英文答辩 PPT（10 分钟版）](slides/WestGate_Defense_Ornate_Refined_EN.pptx) · [中文答辩手册](slides/WestGate_Script_ZH.docx) · [极简英文讲稿](slides/WestGate_Script_EN.docx)。两版 `.doe` 模型与 31 组主实验保持不变；新增 `scripts/18_stress_test.py` 补充 26 组（780 轮）客流压力与策略边界测试（`processed_data/policy_stress.csv`），并将中文研究报告重构为 7 章正式清华学术版（纯黑宋体/黑体排版、单页目录、原生 Word OMML 公式、标准三线表与 14 幅学术图）。
 
 ## 1. 打开模型
 
@@ -76,6 +76,7 @@ python scripts/14_global.py
 python scripts/15_evaluate.py
 python scripts/16_models.py
 python scripts/13_s0_counts.py --saturday
+python scripts/18_stress_test.py
 python scripts/07_verify_delivery.py --reports
 python scripts/17_make_report.py
 python scripts/11_build_report_docx.py

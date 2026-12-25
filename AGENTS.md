@@ -1,11 +1,11 @@
 # 清华大学西门周末排队系统仿真（DMS 2026 秋小组大作业）· 项目与 Agent 协作指南
 
-> **最后更新**：2026-12-24
+> **最后更新**：2026-12-26
 > 本文档面向本组同学及后续接手的 AI Agent，记录项目第一性原理研究框架、当前已验证的仓库资产、DMS-12 模块化升级与公平排队规则、Arena 16.20 自动化工程硬经验，以及答辩前的收尾清单。
 
 ---
 
-**2026-12-24 模型、报告与答辩材料同步更新**　[中文报告 Word](report/清华大学西门周末排队系统仿真与优化研究报告.docx) · [Markdown](report/清华大学西门周末排队系统仿真与优化研究报告.md) · [英文答辩 PPT（10 分钟版）](slides/WestGate_Defense_Ornate_Refined_EN.pptx) · [中文答辩手册](slides/WestGate_Script_ZH.docx) · [极简英文讲稿](slides/WestGate_Script_EN.docx)。两版师生均优先选空闲闸机。优化版的黄鸭只表示无预约者，全部走侧门离场。答辩 PPT 和两份讲稿已按 10 分钟展示 + 5 分钟问答同步至最新模型数据。
+**2026-12-26 正式研究报告与边界压力测试同步升级**　[中文报告 Word（29 页正式版）](report/清华大学西门周末排队系统仿真与优化研究报告.docx) · [Markdown](report/清华大学西门周末排队系统仿真与优化研究报告.md) · [英文答辩 PPT（10 分钟版）](slides/WestGate_Defense_Ornate_Refined_EN.pptx) · [中文答辩手册](slides/WestGate_Script_ZH.docx) · [极简英文讲稿](slides/WestGate_Script_EN.docx)。核心两份 `.doe` 模型与 31 组 930 轮结果保持不变；新增 `scripts/18_stress_test.py` 补充运行 26 组（780 轮）边界压力测试（输出 `processed_data/policy_stress.csv`，涵盖组合动态阈值 20/5 与 40/15、1.5×–2.2× 师生客流激增边界、1.0×–1.3× 非平稳随机日程游客需求冲击）。中文报告重构为 7 章 + 参考文献 + 2 附录的清华正式学术研究报告（纯黑宋体/黑体/Times New Roman、原生 Word OMML 公式、标准无底纹三线表、封面与单页自动目录、14 幅印刷级学术图）。
 
 ## 1. 课程交付要求与关键时间节点
 
@@ -79,6 +79,7 @@ python scripts/14_global.py
 python scripts/15_evaluate.py
 python scripts/16_models.py
 python scripts/13_s0_counts.py --saturday
+python scripts/18_stress_test.py
 python scripts/07_verify_delivery.py --reports
 python scripts/17_make_report.py
 python scripts/11_build_report_docx.py

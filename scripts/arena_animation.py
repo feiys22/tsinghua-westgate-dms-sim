@@ -191,13 +191,14 @@ def metrics(m, draw_text=None, draw_line=None):
                   size=79, color=color("5f536a"))
 
 
-def sharing_indicators(m):
+def sharing_indicators(m, continuous=False):
     """Only the combined model has an open/closed lamp and editable thresholds."""
     for area in (rect(993, 537, 1067, 549), rect(887, 269, 941, 285, True)):
         m.StatusLevels.Create(*area, "Var_TidalOpen", 0, 2, 0, 1,
                               color("e3e5e6"), color("babfc1"), color("ef8524"))
     paper = color("fcfbf7")
-    for x, expr in ((1126, "Ctrl_TidalOpen"), (1265, "Ctrl_TidalClose")):
+    for x, expr in ((1126, "Var_InTransit" if continuous else "Ctrl_TidalOpen"),
+                    (1265, "NQ(Tidal Shared Turnstile.Queue)" if continuous else "Ctrl_TidalClose")):
         field = m.StatusVariables.Create(*rect(x, 260, x+57, 293, True), expr, "##0",
                                          False, paper, paper, color(PURPLE), "Arial")
         field.UseTitle = False

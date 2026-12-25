@@ -1,27 +1,21 @@
-"""核对提交文件。默认只读，不会启动 Arena。--reports 另查本次构建的本地报告。"""
+"""只读核验发布的两份模型与全部策略。--reports 另查本机 Arena 运行输出。"""
 import argparse
 import csv
 import json
 import math
-import runpy
+import os
+from pathlib import Path
 import statistics
 import struct
-from pathlib import Path
 
+ROOT=Path(__file__).resolve().parents[1]
+DATA=ROOT/"processed_data"
+WORK=DATA/"_tmp_global"
+MODELS=ROOT/"arena_model"
+WORK.mkdir(exist_ok=True)
+os.environ.update(TMP=str(WORK), TEMP=str(WORK))
 import olefile
-
 from arena_animation import bitmap
-
-ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "processed_data"
-MODELS = ROOT / "arena_model"
-ANALYZER = DATA / "output_analyzer_dat"
-DEMO_FILES = {"S0": "S0_Baseline", "S4": "S4_Combined"}
-
-
-def rows(filename):
-    with (DATA / filename).open(encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f))
 
 
 def require(condition, message):
@@ -29,86 +23,121 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def check_dat(name, metric, expected, n):
-    path = ANALYZER / f"{name}_{metric}_wait.dat"
-    payload = path.read_bytes().split(b"\x1a", 1)[1]
-    obs = [(x, y) for x, y in struct.iter_unpack("<dd", payload) if x > 0]
-    require([x for x, _ in obs] == list(range(1, n + 1)), f"Replication order: {path}")
-    require(abs(statistics.mean(v for _, v in obs) - expected) < .00065, f"Mean: {path}")
+def read(name):
+    with (DATA/name).open(encoding="utf-8-sig",newline="") as f:
+        return list(csv.DictReader(f))
 
 
-def check_map(scenario, name):
-    fp = MODELS / f"WestGate_{name}.doe"
-    expected = bitmap(scenario)
-    with olefile.OleFileIO(str(fp)) as doc:
-        graphics = [k for k in doc.listdir() if doc.get_size(k) == len(expected)]
-        require(any(doc.openstream(k).read()[54:] == expected[54:] for k in graphics),
-                f"Embedded map missing or out of date: {fp}")
+def dat(name,kind):
+    raw=(DATA/"policy_dat"/f"{name}_{kind}_wait.dat").read_bytes().split(b"\x1a",1)[1]
+    pts=[(x,y) for x,y in struct.iter_unpack("<dd",raw) if x>0]
+    require([x for x,_ in pts]==list(range(1,31)),f"replication order {name}")
+    return [y for _,y in pts]
 
 
-def check_run_reports(results):
-    parse = runpy.run_path(str(ROOT / "scripts" / "04_run_experiments.py"))["parse_out_replications"]
-    for name, row in results.items():
-        reps = parse(DATA / "_tmp_exp_run" / (name + ".out"))
-        require(len(reps) == int(row["replications"]), f"Missing replications for {name}")
-        diverted = rejected = 0
-        for rep in reps:
-            ds, tally = rep["dstat"], rep["tally"]
-            arrivals = ds["CountJoinsHistory"]["final"]
-            waiting = ds["Total_Snake_Queue"]["final"]
-            finished = tally["Tally_Vis_TotalWait"]["obs"]
-            require(arrivals == finished + waiting, f"Visitor balance for {name}")
-            no = ds["CountRejectionsHistory"]["final"]
-            redirected = rep["output"]["Out_Redirected_Cnt"]
-            require(0 <= redirected <= no <= finished, f"Refusal balance for {name}")
-            diverted += redirected
-            rejected += no
-        require(abs(100 * diverted / rejected - float(row["realized_redirect_pct"])) <= .0051,
-                f"Realized redirect share for {name}")
-        if name in DEMO_FILES.values():
-            demo = parse(MODELS / "_tmp_build" / f"WestGate_{name}.out")
-            require(len(demo) == 1, f"Expected one demo replication for {name}")
-            for group, keys in [
-                ("tally", ["Tally_Vis_TotalWait", "Tally_Campus_WaitSec", "Tally_Stroller_Wait",
-                           "Tally_Campus_Over30s"]),
-                ("dstat", ["Total_Snake_Queue", "Tidal_Gate_Active", "Res_Gate_Mid.Utilization",
-                           "Res_Gate_Right.Utilization"]),
-            ]:
-                for key in keys:
-                    require(demo[0][group][key] == reps[0][group][key],
-                            f"Demo / experiment disagreement for {name}: {key}")
+def check_map(path,scenario):
+    expected=bitmap(scenario)
+    with olefile.OleFileIO(str(path)) as doc:
+        graphics=[k for k in doc.listdir() if doc.get_size(k)==len(expected)]
+        require(any(doc.openstream(k).read()[54:]==expected[54:] for k in graphics),f"map {path}")
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reports", action="store_true")
-    args = parser.parse_args()
-    params = json.loads((DATA / "arena_model_parameters.json").read_text(encoding="utf-8"))
-    default, high = params["redirect_share"], params["redirect_share_high"]
-    require(0 <= default < high <= 1, "Check redirection probabilities")
-    table = rows("arena_multi_rep_results.csv")
-    results = {row["scenario"]: row for row in table}
-    q = json.loads((DATA / "arena_q_trajectories.json").read_text(encoding="utf-8"))
-    stress = {"Sens_Redirect30", "Sens_Redirect30_S4"}
-    require(len(table) == len(results) == 16 and set(results) == set(q) and stress <= set(results),
-            "Missing or duplicate scenario")
-    for name, row in results.items():
-        p = high if name in stress else default
-        require(float(row["redirect_share"]) == p, f"Wrong redirect probability for {name}")
-        require(len(q[name]) == 16 and int(row["replications"]) == 30, f"Run size for {name}")
-        require(math.isclose(float(row["vis_redirected"]) + float(row["vis_leaving"]),
-                             float(row["vis_rejected"]), abs_tol=.061), f"Exit balance for {name}")
-        for metric, unit in (("vis", "min"), ("campus", "sec")):
-            check_dat(name, metric, float(row[f"{metric}_wait_avg_{unit}"]), 30)
-    for scenario, name in DEMO_FILES.items():
-        check_map(scenario, name)
-    require(len(rows("wait_validation_comparison.csv")) == 14, "Waiting times")
-    require(len(rows("split_validation_comparison.csv")) == 7, "Counting windows")
-    require(len(rows("queue_validation_comparison.csv")) == 16, "Queue snapshots")
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reports",action="store_true")
+    args=parser.parse_args()
+    choice=json.loads((DATA/"policy_choice.json").read_text())
+    table=read("policy_results.csv")
+    results={x["scenario"]:x for x in table}
+    raw=read("policy_replications.csv")
+    grid={f"T{x}_{y}" for x in (10,20,40,60,80) for y in (0,5,10,15) if y<x}
+    expected=grid|{"S0","S1","S2","S3","Both","Full","Dynamic","Gain5","Gain15","Gain20","Bias60","Bias80"}
+    expected.add("Separate")
+    require(set(results)==expected and len(table)==31 and len(raw)==930,"policy coverage")
+    require(choice["replications"]==30 and choice["scenarios"]==31,"experiment count")
+    for key in results["Full"]:
+        if key.startswith("Ctrl_") and key!="Ctrl_RedirectShare":
+            require(results["Full"][key]==results["Separate"][key],"booking comparison "+key)
+    def winner(names):
+        return min((s for s in names if float(results[s]["campus"])<=15 and
+                    float(results[s]["over30"])<=5),key=lambda s:float(results[s]["visitor"]))
+    require(choice["dynamic"]==winner(grid),"S4 selection")
+    require(choice["optimized"]==winner(["S0","S1","S2","S3",choice["dynamic"],"Both","Full","Dynamic"]),
+            "combined selection")
+    for name,r in results.items():
+        direct=name in ("Full","Dynamic")
+        require(float(r["Ctrl_RedirectShare"])==(0 if direct else .1),name+" redirect policy")
+        items=[q for q in raw if q["scenario"]==name]
+        require([int(i["rep"]) for i in items]==list(range(1,31)),name)
+        if name in grid:
+            op,cl=map(int,name[1:].split("_"))
+            require((int(r["Ctrl_TidalOpen"]),int(r["Ctrl_TidalClose"]))==(op,cl),name)
+        for i in items:
+            require(float(i["denied"])==float(i["denied_exit"])+float(i["rerouted"])
+                    and 0<=float(i["host_done"])<=float(i["rerouted"]),name+" host bookings")
+            require(float(i["passed"])+float(i["denied"])+float(i["gate_pending"])==float(i["heads"])
+                    and float(i["gate_pending"])>=0,name+" gate count")
+            if direct:
+                require(float(i["rerouted"])==0,name+" unexpected duck transfer")
+            require(float(i["heads"])+float(i["remaining"])==1652 and
+                    float(i["passed"])+float(i["denied"])<=float(i["heads"]),f"balance {name}")
+            if name in ("S3","Full","Separate"):
+                require(float(i["active"])==100 and float(i["openings"])==1,name)
+            if r["Ctrl_BorrowMode"]=="0":
+                require(float(i["active"])==float(i["shared"])==0,name)
+        for key in items[0]:
+            if key in ("scenario","rep"):
+                continue
+            vals=[float(i[key]) for i in items]
+            require(abs(statistics.mean(vals)-float(r[key]))<1e-6,f"mean {name} {key}")
+            if key+"_hw" in r:
+                hw=statistics.stdev(vals)*2.0452/math.sqrt(30)
+                require(abs(hw-float(r[key+"_hw"]))<1e-6,f"interval {name} {key}")
+            if key in ("visitor","campus"):
+                native=dat(name,"vis" if key=="visitor" else "campus")
+                require(vals==native,f"dat {name} {key}")
+    for row in read("policy_paired.csv"):
+        def col(n):
+            return [float(r[row["metric"]]) for r in raw if r["scenario"]==n]
+        diff=[a-b for a,b in zip(col(row["a"]),col(row["b"]),strict=True)]
+        require(abs(statistics.mean(diff)-float(row["mean_diff"]))<1e-9,"pair difference")
+        require(abs(statistics.stdev(diff)*2.0452/math.sqrt(30)-float(row["hw95"]))<1e-9,"pair interval")
+    require(len(read("policy_field_checks.csv"))==22,"16 queue counts and six windows")
+    cal=read("policy_calibration.csv")
+    require(len(cal)==11 and float(min(cal,key=lambda a:float(a["score"]))["mid_only"])==
+            float(results["S0"]["Ctrl_MidOnly"]),"routing calibration")
+    sat=read("policy_saturday.csv")
+    samples=read("policy_saturday_checks.csv")
+    require([float(row["mid_only"]) for row in sat]==[0.0,0.7],"Saturday controls")
+    for row in sat:
+        subset=[p for p in samples if p["mid_only"]==row["mid_only"]]
+        require(len(subset)==17 and int(row["replications"])==30 and
+                abs(statistics.mean(abs(float(p["error"])) for p in subset)-
+                    float(row["queue_all_mae"]))<.0001,"Saturday MAE")
+    files={"WestGate_Baseline":"S0","WestGate_Optimized":choice["optimized"]}
+    require({p.stem for p in MODELS.glob("*.doe") if not p.name.endswith(".Backup.doe")}==set(files),"two models")
+    for stem,sid in files.items():
+        check_map(MODELS/(stem+".doe"),sid)
     if args.reports:
-        check_run_reports(results)
-    print(f"Verified two maps, {len(results)} scenarios, {2*len(results)} DAT files and field comparisons.")
+        import importlib
+        evaluator=importlib.import_module("15_evaluate")
+        for row in sat:
+            rebuilt,_=evaluator.counts.evaluate(evaluator.runner,"Sat",round(100*float(row["mid_only"])))
+            require(all(str(v)==row[k] for k,v in rebuilt.items()),"Saturday replay")
+        for name,row in results.items():
+            rebuilt,_=evaluator.evaluate(name)
+            require(all(str(v)==row[k] for k,v in rebuilt.items()),name)
+        parse=evaluator.runner.parse_out_replications
+        for stem,sid in files.items():
+            demo=parse(WORK/(stem+".out"))
+            batch=parse(WORK/(sid+".out"))
+            require(len(demo)==1,stem)
+            for kind,keys in (("tally",("Tally_Vis_TotalWait","Tally_Campus_WaitSec","Tally_Campus_Over30s","Campus_Positive")),
+                              ("dstat",("Total_Snake_Queue","Tidal_Gate_Active","Res_Gate_Mid.Utilization","Res_Gate_Right.Utilization"))):
+                for key in keys:
+                    require(demo[0][kind][key]==batch[0][kind][key],f"{stem} {key}")
+    print("PASS: 2 models, 31 scenarios, 930 replications, 62 DAT files, 18 valid threshold pairs, 60 Saturday checks.")
 
 
-if __name__ == "__main__":
+if __name__=="__main__":
     main()

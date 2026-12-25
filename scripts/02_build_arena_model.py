@@ -901,8 +901,33 @@ def verify_model_on_disk(app, fp, expected):
             idx = m.Modules.FindByData("Name", name)
             if idx <= 0 or float(m.Modules.Item(idx).Data("Initial Value(1)")) != val:
                 raise ValueError(f"Unexpected {name} in {fp.name}")
-        if (m.NamedViews.Count, m.Stations.Count, m.Routes.Count, m.StatusPlots.Count) != (5, 15, 15, 1):
+        direct = expected.get("Ctrl_RedirectShare") == 0
+        if (m.NamedViews.Count, m.Stations.Count, m.Routes.Count, m.StatusPlots.Count) != (5, 15, 12 if direct else 15, 1):
             raise ValueError(f"Missing animation objects in {fp.name}")
+        targets = [m.Routes.Item(i).Destination.Identifier for i in range(1,m.Routes.Count+1)]
+        if targets.count("Sta_Campus_Entry") != (0 if direct else 3) or targets.count("Sta_Denied_Outside") != 3:
+            raise ValueError("Incorrect side-gate animation routes")
+        if "Ctrl_MidOnly" in expected:
+            def value(module, field):
+                pos = m.Modules.FindByData("Name",module)
+                if pos <= 0:
+                    raise ValueError(f"Missing module {module}")
+                return str(m.Modules.Item(pos).Data(field)).strip()
+            # Arena serializes "Lowest Attribute Value" as LVF (lowest value first).
+            if value("Tidal Shared Turnstile.Queue","Type") not in ("LVF","Lowest Attribute Value") or value("Tidal Shared Turnstile.Queue","Attribute")!="Attr_Prio":
+                raise ValueError("Shared lane must use priority order")
+            for name,field,level in [("Register Cyclist","Value(5)",1),("Register Pedestrian","Value(5)",1),
+                                      ("Join Shared Gate","Value(1)",2)]:
+                if float(value(name,field)) != level:
+                    raise ValueError("Wrong priority for "+name)
+            if "NR(Res_Campus_Tidal)" not in value("Choose Campus Gate","Value"):
+                raise ValueError("Idle campus gate not checked")
+            if "Ctrl_RedirectShare" not in value("Host Reservation","Value"):
+                raise ValueError("Missing booking branch condition")
+            if ("0.98411" in value("Register Visitor","Value(4)")) != direct:
+                raise ValueError("Host classification does not match booking policy")
+            if value("Set_Visitor_Pics","Picture Name(5)")!="Picture.WG_Reject":
+                raise ValueError("Wrong icon for visitors without reservations")
         shared = bool(expected["Ctrl_BorrowMode"])
         if m.StatusLevels.Count != (7 if shared else 5) or m.StatusVariables.Count != (8 if shared else 6):
             raise ValueError(f"Unexpected status indicators in {fp.name}")
@@ -916,7 +941,7 @@ def verify_model_on_disk(app, fp, expected):
         count = lambda name: int(sim.VariableValue(sim.SymbolNumber(name), 0, 0))
         rejected = count("Var_Vis_Rejected")
         transferred = count("Var_Vis_Redirected")
-        if not 0 <= transferred <= rejected:
+        if not 0 <= transferred <= rejected or (direct and transferred):
             raise RuntimeError("Invalid counts at the side gate")
         print(f"  [PASS State=12] {fp.name} | Visitor={stat('Tally_Vis_TotalWait'):.4f} min | "
               f"Campus={stat('Tally_Campus_WaitSec'):.4f} s | Routed to campus={transferred}/{rejected}")

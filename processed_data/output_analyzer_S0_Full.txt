@@ -1,0 +1,8 @@
+         Paired-T Means Comparison : West Gate visitor wait in minutes (S0 minus Full, 30 pairs)
+
+      IDENTIFIER         ESTD. MEAN   STANDARD  0.950 C.I.    MINIMUM    MAXIMUM  NUMBER
+                         DIFFERENCE  DEVIATION  HALF-WIDTH      VALUE      VALUE  OF OBS
+---------------------------------------------------------------------------------------
+Out_Vis_Wait_Min               2.27      0.369       0.138        2.4       4.07      30
+                                                                 0.59      0.809      30
+         REJECT H0 => MEANS ARE NOT EQUAL  AT  0.05 LEVEL

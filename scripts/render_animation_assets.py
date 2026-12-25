@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "arena_model" / "assets" / "animation"
 
 
-def main():
+def main(scenarios=("S0", "S4")):
     temp = ROOT / "_tmp_artwork"
     temp.mkdir(exist_ok=True)
     for key in ("TEMP", "TMP", "TMPDIR"):
@@ -16,7 +16,7 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, args=["--disable-background-networking"])
         page = browser.new_page(viewport={"width": 3304, "height": 900}, device_scale_factor=1)
-        for scenario in ("S0", "S4"):
+        for scenario in scenarios:
             # A fragment-only navigation does not re-evaluate the script.
             page.goto("about:blank")
             page.goto((ASSETS / "scene.html").as_uri() + "#" + scenario)
@@ -37,4 +37,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(("S0","S4","Full","Dynamic"))

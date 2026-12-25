@@ -1,7 +1,10 @@
 <!doctype html><meta charset="utf-8"><style>body{margin:0;display:flex;gap:104px;background:white}svg{display:block;width:1600px;height:900px;flex:none}</style><body><script>
 // Static geometry only. Arena supplies travellers, queues, values and plots.
-const s=location.hash==='#S4'?4:0
+const full=location.hash==='#Full'
+const interoperable=full||location.hash==='#Dynamic'
+const s=location.hash==='#S4'||full||location.hash==='#Dynamic'?4:0
 const name=s===4?'Combined':'Baseline'
+const policy=full?'Full sharing':location.hash==='#Dynamic'?'Dynamic sharing':'S'+s+'   /   '+name
 const each=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('')
 let seed=417
 const rand=()=>((seed=seed*16807%2147483647)/2147483647), pick=a=>a[Math.floor(rand()*a.length)]
@@ -28,7 +31,7 @@ function legend(){
  const people=[
   ['visitor_normal','Visitor','General admission'],
   ['visitor_stroller','Stroller / luggage','Wide lane'],
-  ['visitor_reject','Booking issue','Exit or reroute'],
+  ['visitor_reject',interoperable?'No reservation':'Booking issue',interoperable?'Exit only':'Exit or reroute'],
   ['campus_walk','Campus users','On foot or by bike'],
   ['photo_tourist','Photo visitor','West Gate plaza']
  ]
@@ -47,7 +50,7 @@ function interventions(){
   line('M1030 376H990Q980 376 980 386V486Q980 496 990 496H1030',rust,3)+
   line('M1239 647Q1174 625 1120 602Q1085 586 1045 586',purple,3,'stroke-dasharray="7 7" stroke-linecap="round"')+
   path('M1035 586L1051 577L1048 586L1052 594Z',purple)+
-  txt(1110,574,'When open',15,purple,650,'middle')+
+  txt(1110,574,full?'Shared lane':'When open',15,purple,650,'middle')+
   box(1295,628,259,75,'#fcfcf9',6)+
   move(1321,649,split,.92)+txt(1350,655,'Lane guidance',19,purple,650)+
   move(1321,682,horn,.9)+txt(1350,689,'ID reminder',19,purple,650)
@@ -124,22 +127,22 @@ function plan(){
   line('M1271 741H1262Q1239 741 1239 718V671',teal,5,'stroke-linecap="round"')+
   arrow(1239,666,teal)+
   line('M1239 647 C1226 614 1176 615 1176 576 M1239 647 C1247 605 1323 623 1323 576 M1239 647 C1290 609 1470 650 1470 576',teal,3.5,'stroke-linecap="round" stroke-dasharray="6 9" opacity=".75"')+
-  line('M1135 724H1094Q1058 724 1039 701Q1021 679 992 679',rust,2.8,'stroke-linecap="round" stroke-dasharray="6 9" opacity=".74"')+
-  move(988,679,path('M-10 0L8 -7.5L4.5 0L8 7.5Z',rust))+
+  (interoperable?'':line('M1135 724H1094Q1058 724 1039 701Q1021 679 992 679',rust,2.8,'stroke-linecap="round" stroke-dasharray="6 9" opacity=".74"')+
+  move(988,679,path('M-10 0L8 -7.5L4.5 0L8 7.5Z',rust)))+
   box(1094,651,92,58,'#edddd6',8)+
   line('M1076 682H1108M1172 682H1209','#91998e',3)+
   each(2,j=>move(1100+j*67,656,box(3,4,13,48,'#29222120',3)+box(0,0,13,48,'#fffcf8',3,'stroke="#865f55" stroke-width="1.6"')+box(2,5,9,9,'#9f4745',1)))+
   line('M1140 612V653','#9b4242',3.5,'stroke-linecap="round" stroke-dasharray="6 9" opacity=".78"')+
   line('M1140 660V759','#9b4242',5,'stroke-linecap="round"')+
   move(1140,762,path('M0 12L-11 -10L0 -6L11 -10Z','#9b4242'))+
-  txt(1030,753,'Host booking only',17,'#93512c',600,'middle')+
+  (interoperable?'':txt(1030,753,'Host booking only',17,'#93512c',600,'middle'))+
   move(1140,799,box(-66,-18,132,33,paper,3)+txt(0,5,'Entry denied',18,'#923b3b',600,'middle'))+
   box(300,826,1300,74,'#d3d8d2')+line('M315 860H692M1222 860H1600',white,4,'stroke-dasharray="36 22"')+
   label(958,866,'ZHONGGUANCUN NORTH ST.',ink,'middle')
  b+=box(0,0,310,900,paper)+line('M309 0V900',hair,2)+
   mark(31,42,teal,.79)+txt(75,62,'TSINGHUA UNIVERSITY',15,teal,700,'start',sans,.7)+
   txt(27,135,'West Gate',49,ink,650,'start',sans,-2)+
-  txt(32,181,'S'+s+'   /   '+name,23,s===4?'#56217c':muted,650)+
+  txt(32,181,policy,23,s===4?'#56217c':muted,650)+
   line('M32 205H276M32 396H276M32 827H276',hair,1.4)+
   label(32,249,'TIME')+
   label(32,300,'VISITORS IN LINE',teal)+
@@ -156,7 +159,7 @@ function poster(){
  let b=box(0,0,495,900,purple)+label(57,74,'TSINGHUA UNIVERSITY',light)+
  line('M57 104H439',lilac,1.5)+txt(46,259,'West',150,ivory,400,'start',serif,-7)+txt(48,391,'Gate',150,ivory,400,'start',serif,-7)+
  txt(59,441,'Visitor access study',32,lilac,400,'start',G)+
- txt(57,837,`S${s}   /   ${name}`,29,light,500)+line('M57 778H439',lilac,1.5)
+ txt(57,837,policy,29,light,500)+line('M57 778H439',lilac,1.5)
  function arch(){
   const L=(d,w=1.6,f=lilac)=>line(d,f,w)
   const R=(x,y,w,h,fill='none')=>box(x,y,w,h,fill,0,`stroke="${lilac}" stroke-width="1.3"`)
@@ -179,7 +182,7 @@ function poster(){
  line('M569 232H1535M569 675H1535M870 719V842M1204 719V842','#c6bfcc',1.6)+
  label(569,286,'QUEUE LENGTH  /  PEOPLE',purple)+
  (s===4 ? txt(955,286,'SHARING',17,purple,700)+
-  txt(1060,286,'Open ≥',18,ink,550)+txt(1199,286,'Close ≤',18,ink,550) : '')+
+  txt(1060,286,full?'En route':'Open ≥',17,ink,550)+txt(1199,286,full?'In line':'Close ≤',17,ink,550) : '')+
  txt(1533,286,'Elapsed minutes',22,muted,500,'end')+
  label(570,743,'AVG. VISITOR WAIT',purple)+label(910,743,'AVG. CAMPUS WAIT',purple)+
  label(1245,743,'CAMPUS WAIT > 30s',purple)+

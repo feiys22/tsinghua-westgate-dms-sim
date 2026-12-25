@@ -9,6 +9,7 @@ from docx.enum.table import WD_ALIGN_VERTICAL, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.shared import Cm, Pt, RGBColor
 from PIL import Image
 
@@ -132,6 +133,18 @@ def clean_inline_math(text):
 
 def add_formatted_runs(p, text, size=10.5, base_color=BODY_COLOR, base_bold=False, base_italic=False):
     """Parse **bold**, *italic*, and `code` spans cleanly."""
+    link = re.search(r"\[([^\]]+)\]\((https://[^)]+)\)", text)
+    if link:
+        add_formatted_runs(p, text[:link.start()], size, base_color, base_bold, base_italic)
+        dest = OxmlElement("w:hyperlink")
+        dest.set(qn("r:id"), p.part.relate_to(link[2], RT.HYPERLINK, is_external=True))
+        run = p.add_run(link[1])
+        set_run_font(run, size=size, color=INK)
+        run.underline = True
+        dest.append(run._r)
+        p._p.append(dest)
+        add_formatted_runs(p, text[link.end():], size, base_color, base_bold, base_italic)
+        return
     text = clean_inline_math(text)
     token_re = re.compile(r"(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)")
     pos = 0
@@ -341,11 +354,11 @@ def build_docx():
     sec = doc.sections[0]
     sec.page_width = Cm(21.0)
     sec.page_height = Cm(29.7)
-    sec.top_margin = Cm(2.35)
-    sec.bottom_margin = Cm(2.35)
-    sec.left_margin = Cm(2.45)
-    sec.right_margin = Cm(2.45)
-    sec.different_first_page_header_footer = True
+    sec.top_margin = Cm(2.1)
+    sec.bottom_margin = Cm(2.1)
+    sec.left_margin = Cm(2.3)
+    sec.right_margin = Cm(2.3)
+    sec.different_first_page_header_footer = False
 
     # Configure Normal style
     normal = doc.styles["Normal"]
@@ -357,7 +370,7 @@ def build_docx():
     # Running Header & Footer (pages 2+)
     hp = sec.header.paragraphs[0]
     hp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    hrun = hp.add_run("清华大学《数据建模与仿真分析》课程项目报告 · 西门周末排队系统仿真与优化")
+    hrun = hp.add_run("数据建模与仿真分析    /    2026 秋                                     清华大学西门周末入校仿真")
     set_run_font(hrun, size=8.5, color=MUTED)
     add_paragraph_border_bottom(hp, color_hex="D2D7D5", sz="4")
 
@@ -377,14 +390,16 @@ def build_docx():
 
         # Title (# )
         if line.startswith("# "):
-            p = doc.add_paragraph()
+            p = doc.add_paragraph(style="Title")
             p.alignment = WD_ALIGN_PARAGRAPH.LEFT
             p.paragraph_format.space_before = Pt(4)
             p.paragraph_format.space_after = Pt(8)
             p.paragraph_format.line_spacing = 1.25
             r = p.add_run(line[2:].strip())
-            set_run_font(r, cn_font="微软雅黑", en_font="Georgia", size=17.0, bold=True, color=PURPLE)
-            add_paragraph_border_bottom(p, color_hex="56217C", sz="16")
+            set_run_font(r, cn_font="微软雅黑", en_font="Georgia", size=17.5, bold=True, color=RGBColor(0,0,0))
+            sty=doc.styles["Title"].element
+            for node in sty.xpath(".//w:pBdr"):
+                node.getparent().remove(node)
             i += 1
             continue
 
@@ -403,12 +418,12 @@ def build_docx():
         # Heading 2 (## )
         if line.startswith("## "):
             p = doc.add_heading(level=1)
-            p.paragraph_format.space_before = Pt(14)
+            p.paragraph_format.page_break_before = line.strip() != "## 摘要"
+            p.paragraph_format.space_before = Pt(5)
             p.paragraph_format.space_after = Pt(6)
             p.paragraph_format.keep_with_next = True
             r = p.add_run(line[3:].strip())
-            set_run_font(r, cn_font="微软雅黑", en_font="Segoe UI", size=13.5, bold=True, color=PURPLE)
-            add_paragraph_border_bottom(p, color_hex="DFD4EC", sz="6")
+            set_run_font(r, cn_font="微软雅黑", en_font="Segoe UI", size=15, bold=True, color=PURPLE)
             i += 1
             continue
 
@@ -428,8 +443,10 @@ def build_docx():
         if m_img:
             rel_path = m_img.group(2)
             # Taller aspect for Input Analyzer screenshot
-            max_h = 11.2 if "input_analyzer" in rel_path else 9.6
-            max_w = 10.2 if "input_analyzer" in rel_path else 14.8
+            max_h = 10.4 if "input_analyzer" in rel_path else 10.1
+            if "field_timer" in rel_path:
+                max_h = 7.9
+            max_w = 10.2 if "input_analyzer" in rel_path else 16.1
             add_image_block(doc, rel_path, max_width_cm=max_w, max_height_cm=max_h)
             i += 1
             continue

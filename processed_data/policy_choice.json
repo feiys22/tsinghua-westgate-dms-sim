@@ -1,0 +1,16 @@
+{
+  "dynamic": "T10_5",
+  "optimized": "Full",
+  "main": [
+    "S0",
+    "S1",
+    "S2",
+    "S3",
+    "T10_5",
+    "Both",
+    "Full",
+    "Dynamic"
+  ],
+  "scenarios": 31,
+  "replications": 30
+}
